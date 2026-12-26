@@ -1,67 +1,175 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<meta charset="UTF-8">
-<title>Mini CPU + VRAM — Assembler</title>
-<link rel="stylesheet" href="source/style.css">
-<link rel="icon" href="source/icon.png">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VM-8 | 8bit パソコンとアセンブラ</title>
+  <link rel="stylesheet" href="source/style.css">
+  <link rel="icon" href="source/icon.png">
 </head>
 <body>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="power" viewBox="0 0 24 24"><path d="M12 2v10M7 5a9 9 0 1 0 10 0"/></symbol>
+  <symbol id="reset" viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8.5 8.5 0 1 1 1 7"/></symbol>
+  <symbol id="book" viewBox="0 0 24 24"><path d="M12 6c-2-2-6-2-10-2v15c4 0 8 0 10 2 2-2 6-2 10-2V4c-4 0-8 0-10 2v15"/></symbol>
+  <symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></symbol>
+  <symbol id="drive" viewBox="0 0 24 24"><path d="M3 3h15l3 3v15H3zM7 3v6h9V3M7 21v-8h10v8"/></symbol>
+  <symbol id="eject" viewBox="0 0 24 24"><path d="m3 14 9-10 9 10zM3 19h18"/></symbol>
+  <symbol id="save" viewBox="0 0 24 24"><path d="M12 3v13l-5-5m5 5 5-5M3 15v6h18v-6"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="m6 4 13 8-13 8z"/></symbol>
+  <symbol id="step" viewBox="0 0 24 24"><path d="m4 5 11 7-11 7zM19 4v16"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 4v16M16 4v16"/></symbol>
+  <symbol id="more" viewBox="0 0 24 24"><path stroke-width="3" d="M5 12h.1M12 12h.1M19 12h.1"/></symbol>
+</svg>
+<main>
+  <header>
+    <h1><span class="mark" aria-hidden="true"></span>VM-8</h1>
+    <div class="rack">
+      <button id="btn-power" title="電源の入・切"><svg><use href="#power"/></svg>電源</button>
+      <button id="btn-reset" title="RAMを保ってBIOSを再起動"><svg><use href="#reset"/></svg>リセット</button>
+      <label class="clock"><select aria-label="CPU クロック" id="clock">
+        <option value="1">1 MHz</option><option value="2" selected>2 MHz</option><option value="4">4 MHz</option>
+      </select></label>
+    </div>
+    <div class="utilities">
+      <button id="sound" aria-pressed="false"><svg><use href="#volume"/></svg><span>音声 オフ</span></button>
+      <a href="manual.html" rel="noopener" target="_blank"><svg><use href="#book"/></svg>マニュアル</a>
+    </div>
+  </header>
 
-<div class="page-nav">
-  <a class="nav-button" href="manual.html">📖 Manual</a>
-</div>
+  <div class="bench">
+    <section class="computer" aria-label="コンピュータ">
+      <div class="monitor">
+        <div class="rail">
+          <span class="lamp" id="power-led"></span><strong id="power-label">起動準備中</strong>
+          <span id="mode">80 × 25</span><span class="vents"></span>
+          <button id="zoom" aria-haspopup="dialog">拡大</button>
+        </div>
+        <div class="glass">
+          <canvas id="screen" width="640" height="400" tabindex="0" aria-label="VM画面。選択してキーボードで入力します"></canvas>
+          <textarea id="keyboard" aria-label="VMへキー入力" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+        </div>
+        <div class="caption">
+          <span id="key-hint">画面を選択してキー入力</span>
+          <button id="btn-cycle" title="RAMを消去して電源を入れ直す">ディスク起動</button>
+        </div>
+      </div>
+      <div class="drive-bar">
+        <label for="media"><svg><use href="#drive"/></svg>A<span class="lamp" id="disk-led"></span></label>
+        <select id="media" aria-label="ドライブ A"></select>
+        <button id="eject-btn" class="square" title="取り出す" aria-label="取り出す"><svg><use href="#eject"/></svg></button>
+        <button id="download" title="現在のディスクを .img で保存"><svg><use href="#save"/></svg>.img</button>
+      </div>
+      <div class="disk-options">
+        <span id="storage"></span>
+        <label><input id="protect" type="checkbox">書き込み保護</label>
+        <label title="実行中のプログラムにブラウザ経由のHTTP GETを許可"><input id="nic" type="checkbox" autocomplete="off">NIC</label>
+      </div>
+      <input id="file" type="file" accept=".img,application/octet-stream" hidden>
+      <div id="pad" aria-label="ジョイスティック">
+        <button data-bit="4">←</button><button data-bit="1">↑</button>
+        <button data-bit="2">↓</button><button data-bit="8">→</button>
+        <button data-bit="16">A</button><button data-bit="32">B</button>
+      </div>
+    </section>
 
-<div class="editor-pane">
-<div class="section-title">Editor</div>
-<div class="editor-toolbar">
-  <span class="toolbar-label">Demo:</span>
-  <button class="chip" onclick="loadDemo('hello')">Hello</button>
-  <button class="chip" onclick="loadDemo('fill')">Fill</button>
-  <button class="chip" onclick="loadDemo('lines')">Lines</button>
-  <button class="chip" onclick="loadDemo('counter')">Counter</button>
-  <button class="chip" onclick="loadDemo('colors')">Colors</button>
-</div>
-<div class="tabs">
-  <button class="add" title="New tab">＋</button>
-</div>
-<textarea id="source" spellcheck="false"></textarea>
-</div>
-
-<div class="section-title">Machine</div>
-
-<!-- 主操作: 電源投入 → リセット → ロード → 実行 -->
-<div class="row power-row">
-  
-    <!-- 電源 LED（ボタンではなく状態表示のみ） -->
-  <div class="power-led-indicator" title="Power indicator">
-    <span class="power-led-socket">
-      <span class="power-led is-off" id="power-led"></span>
-    </span>
-    <span class="power-led-label" id="power-label">POWER OFF</span>
+    <section class="workspace" aria-label="アセンブラ">
+      <div class="toolbar">
+        <h2>アセンブラ</h2>
+        <select id="examples" aria-label="サンプルを開く">
+          <option value="">サンプルを開く</option>
+          <optgroup label="はじめに">
+            <option value="hello">Hello · BIOS 文字出力</option>
+            <option value="counter">Counter · スタック</option>
+            <option value="flags">Flags · 演算と分岐</option>
+            <option value="interrupt">Interrupt · INT</option>
+          </optgroup>
+          <optgroup label="映像と音">
+            <option value="dusk">Dusk · 夕暮れの湖</option>
+            <option value="colors">Colors · 16色テキスト</option>
+            <option value="fill">Fill · 全画面</option>
+            <option value="lines">Lines · 罫線</option>
+            <option value="sound">Sound · 音源テスト</option>
+          </optgroup>
+          <optgroup label="周辺機器">
+            <option value="timer">Timer · 1秒カウンタ</option>
+            <option value="keys">Keys · キー割り込み</option>
+            <option value="stick">Stick · ジョイスティック</option>
+            <option value="disk">Disk · セクタ読み出し</option>
+            <option value="nic">NIC · HTTP GET</option>
+          </optgroup>
+          <optgroup label="システムのソースを見る">
+            <option value="bios">BIOS ROM</option>
+            <option value="dos">DOS + BASIC</option>
+          </optgroup>
+        </select>
+      </div>
+      <div class="tabs"><div id="files"></div><button class="add" aria-label="新しいタブ" title="新しいタブ">＋</button></div>
+      <div class="editor">
+        <div class="gutter" aria-hidden="true"><div id="line-numbers"></div></div>
+        <pre id="highlight" aria-hidden="true"></pre>
+        <textarea id="source" aria-label="アセンブリソース" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" wrap="off"></textarea>
+      </div>
+      <div class="editor-info"><span id="line-col"></span><span id="size"></span></div>
+      <div class="actions">
+        <button id="btn-boot" class="primary" title="RAMを初期化し、エディタのコードを実行 (Ctrl+Enter)"><svg><use href="#play"/></svg>実行</button>
+        <button id="btn-stop"><svg><use href="#pause"/></svg><span>一時停止</span></button>
+        <button id="btn-step" title="停止中は1命令、未ロード時は先頭で停止 (F10)"><svg><use href="#step"/></svg>ステップ</button>
+        <details class="extras">
+          <summary title="その他の操作" aria-label="その他の操作"><svg><use href="#more"/></svg></summary>
+          <div>
+            <button id="btn-run">RAMを残して実行</button>
+            <button id="btn-patch">PCを保って差し替え</button>
+            <button id="btn-debug">先頭で停止</button>
+            <button id="btn-over">ステップオーバー</button>
+            <button id="import-asm">.asm を開く</button>
+            <button id="export-asm">.asm を保存</button>
+            <button id="export-bin">.bin を保存</button>
+            <button id="export-boot">起動 .img を作成</button>
+          </div>
+        </details>
+        <input id="asm-file" type="file" accept=".asm,.txt,text/plain" hidden>
+      </div>
+      <div id="notice" role="status"></div>
+    </section>
   </div>
 
-  <button class="act power" id="btn-boot" onclick="bootAndRun()">⏻ Boot &amp; Run</button>
-</div>
-
-<!-- 実機スイッチ相当の細かい操作 -->
-<div class="row switches-row">
-  <button class="act" id="btn-run" onclick="runProgram()">▶ Load &amp; Run</button>
-  <button class="act danger" id="btn-stop" onclick="onStopResume()" disabled>■ Stop</button>
-  <button class="act secondary" id="btn-reset" onclick="resetMachine()">⟲ Warm Reset</button>
-  <button class="act secondary" id="btn-cycle" onclick="rebootMachine()">⏻ Power Cycle</button>
-  <button class="act secondary" id="btn-power" onclick="togglePower()">⏻ Power ON</button>
-</div>
-
-<div class="section-title">Screen</div>
-<canvas id="screen"></canvas>
-
-<div class="section-title">Log</div>
-<pre id="log"></pre>
-
+  <section class="debug" aria-label="デバッガ">
+    <div class="debug-head">
+      <h2>デバッガ</h2>
+      <label>ブレークポイント <input id="breakpoint" placeholder="例 $0012" aria-label="ブレークポイントのアドレスかラベル" spellcheck="false" autocomplete="off"></label>
+      <button id="break-toggle" aria-pressed="false">設定</button>
+      <span id="metrics"></span>
+    </div>
+    <div id="registers">
+      <span>A <b id="reg-a"></b></span><span>X <b id="reg-x"></b></span>
+      <span>PC <b id="reg-pc"></b></span><span>SP <b id="reg-sp"></b></span>
+      <div id="flags" aria-label="フラグ"></div><span id="next-op"></span>
+    </div>
+    <div class="debug-tabs">
+      <button data-panel="log" aria-pressed="true">ログ</button>
+      <button data-panel="listing" aria-pressed="false">逆アセンブル</button>
+      <button data-panel="memory" aria-pressed="false">メモリ</button>
+      <button id="clear-log">ログ消去</button>
+      <label id="memory-picker" hidden>先頭 <input id="address" value="$8000" aria-label="メモリ先頭アドレス"></label>
+    </div>
+    <pre id="log"></pre><pre id="listing" hidden></pre><pre id="memory" hidden></pre>
+  </section>
+</main>
+<dialog id="zoom-modal" aria-label="VM 画面の拡大表示"></dialog>
+<noscript>VM-8 の実行には JavaScript が必要です。</noscript>
 <script src="source/machine.js"></script>
 <script src="source/assembler.js"></script>
+<script src="source/devices.js"></script>
+<script src="source/computer.js"></script>
+<script src="source/bios.js"></script>
+<script src="source/dos.js"></script>
+<script src="source/basic.js"></script>
+<script src="source/disk.js"></script>
+<script src="source/video.js"></script>
+<script src="source/demos.js"></script>
+<script src="source/storage.js"></script>
+<script src="source/editor.js"></script>
 <script src="source/ui.js"></script>
-
 </body>
 </html>

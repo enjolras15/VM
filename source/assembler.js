@@ -1,161 +1,156 @@
-// =========================================================
-// アセンブラ（2パス）
-// ---------------------------------------------------------
-// 構文:  [label:] MNEMONIC [operand]   ; コメント
-// operand: 10進 / 0x1F / $1F / 'c' / ラベル / LO(式) / HI(式)
-// DB     : カンマ区切りの数値・文字・"文字列"
-// 全命令 3 バイト固定（opcode + 16bit オペランド, リトルエンディアン）
-// =========================================================
-const INSTRUCTION_SIZE = 3;
-const LABEL_RE = /^([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$/;
+"use strict";
 
-function assemble(source) {
-  const { statements, labels } = pass1(source);
-  return pass2(statements, labels);
+// 引用符の外側だけを区切る。DB "a,b;c", ',' のような構文に対応。
+function splitOutside(text, separator) {
+  const parts = [];
+  let start = 0, quote = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      if (c === quote) quote = "";
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === separator) {
+      parts.push(text.slice(start, i).trim());
+      if (c === ";") return parts;
+      start = i + 1;
+    }
+  }
+  if (quote) throw new Error("引用符が閉じていません");
+  parts.push(text.slice(start).trim());
+  return parts;
 }
 
-// --- Pass 1: 構文解析 + ラベルのアドレス確定 ---------------
-function pass1(source) {
+function checked(value, min, max, label) {
+  if (!Number.isSafeInteger(value) || value < min || value > max)
+    throw new Error(`${label} は ${min}〜${max} の範囲です (${value})`);
+  return value;
+}
+
+// +, -, 括弧とバイト抽出のみ。ホストの JavaScript としては一切評価しない。
+function parseOperand(text, labels) {
+  let rest = text.trim();
+  function take(re) {
+    const m = rest.match(re);
+    if (m) rest = rest.slice(m[0].length).trimStart();
+    return m;
+  }
+  function atom() {
+    let m;
+    if (take(/^-/)) return -atom();
+    if (take(/^\+/)) return atom();
+    if ((m = take(/^(?:(LO|HI)\s*)?\(/i))) {
+      const value = expression();
+      if (!take(/^\)/)) throw new Error(") が必要です");
+      if (!m[1]) return value;
+      checked(value, -32768, 65535, "16bit 値");
+      return (m[1].toUpperCase() === "LO" ? value : value >> 8) & 255;
+    }
+    if ((m = take(/^(?:0x|\$)([\da-f]+)/i))) return parseInt(m[1], 16);
+    if ((m = take(/^%([01]+)/))) return parseInt(m[1], 2);
+    if ((m = take(/^\d+/))) return checked(Number(m[0]), 0, Number.MAX_SAFE_INTEGER, "整数");
+    if ((m = take(/^'(.)'/))) return checked(m[1].charCodeAt(0), 0, 255, "文字コード");
+    if ((m = take(/^[a-z_]\w*/i))) {
+      if (labels.has(m[0])) return labels.get(m[0]);
+      throw new Error("未定義のラベル " + m[0]);
+    }
+    throw new Error("不正なオペランド " + text);
+  }
+  function expression() {
+    let value = atom(), sign;
+    while ((sign = take(/^[+-]/))) value += (sign[0] === "+" ? 1 : -1) * atom();
+    return value;
+  }
+  const result = expression();
+  if (rest) throw new Error("余分な文字 " + rest);
+  return result;
+}
+
+function lineError(line, error) {
+  return Object.assign(new Error(`Line ${line}: ${error.message}`), { line });
+}
+
+function assembleProgram(source, origin = 0) {
   const labels = new Map();
   const statements = [];
-  let addr = 0;
-
-  source.split("\n").forEach((rawLine, index) => {
-    const lineNo = index + 1;
-    let rest = stripComment(rawLine).trim();
-    if (!rest) return;
-
-    const lm = rest.match(LABEL_RE);
-    if (lm) {
-      if (labels.has(lm[1])) throw lineError(lineNo, "Duplicate label: " + lm[1]);
-      labels.set(lm[1], addr);
-      rest = lm[2];
+  const lines = new Map();
+  let addr = checked(origin, 0, 65535, "開始アドレス");
+  let start = addr;
+  source.split("\n").forEach((raw, index) => {
+    const line = index + 1;
+    try {
+      let [rest] = splitOutside(raw, ";");
       if (!rest) return;
-    }
-
-    const m = rest.match(/^(\S+)\s*(.*)$/);
-    const mnemonic   = m[1].toUpperCase();
-    const operandStr = m[2];
-
-    if (mnemonic === "DB") {
-      const items = splitOperands(operandStr);
-      statements.push({ lineNo, mnemonic, items });
-      addr += items.reduce((n, item) => n + dbItemSize(item), 0);
-    } else {
-      if (!Object.prototype.hasOwnProperty.call(OP, mnemonic)) {
-        throw lineError(lineNo, "Unknown mnemonic: " + mnemonic);
+      const label = rest.match(/^([a-z_]\w*)\s*:\s*/i);
+      if (label) {
+        const name = label[1];
+        if (labels.has(name)) throw new Error("ラベルが重複しています " + name);
+        rest = rest.slice(label[0].length);
+        if (/^EQU\b/i.test(rest)) {
+          labels.set(name, checked(parseOperand(rest.slice(3), labels), -32768, 65535, "定数"));
+          return;
+        }
+        labels.set(name, checked(addr, 0, 65535, "ラベル位置"));
+        if (!rest) return;
       }
-      statements.push({ lineNo, mnemonic, operandStr });
-      addr += INSTRUCTION_SIZE;
-    }
+      const [, word, args] = rest.match(/^(\S+)\s*(.*)$/);
+      const mnemonic = word.toUpperCase();
+      if (mnemonic === "ORG") {
+        addr = checked(parseOperand(args, labels), addr, 65535, "ORG");
+        if (!statements.length) start = addr;
+        return;
+      }
+      const st = { line, addr, mnemonic, args };
+      if (mnemonic === "DB" || mnemonic === "DW") {
+        st.items = splitOutside(args, ",");
+        for (const item of st.items) {
+          if (!item) throw new Error(mnemonic + " に空の値があります");
+          if (mnemonic === "DB" && /^"[^"]*"$/.test(item)) addr += item.length - 2;
+          else addr += mnemonic === "DW" ? 2 : 1;
+        }
+      } else if (mnemonic === "DS") {
+        addr += checked(parseOperand(args, labels), 0, 65536, "DS");
+      } else {
+        const ins = ISA[OP[mnemonic]];
+        if (!ins) throw new Error("不明な命令 " + mnemonic);
+        if (ins.operand && !args) throw new Error(mnemonic + " にはオペランドが必要です");
+        if (!ins.operand && args) throw new Error(mnemonic + " にオペランドは指定できません");
+        lines.set(addr, line);
+        addr += INSTRUCTION_SIZE;
+      }
+      if (addr > MEM_SIZE) throw new Error("アドレス空間を超えています");
+      statements.push(st);
+    } catch (error) { throw lineError(line, error); }
   });
 
-  return { statements, labels };
-}
-
-// --- Pass 2: バイト列生成 ---------------------------------
-function pass2(statements, labels) {
-  const bytes = [];
-
-  for (const st of statements) {
+  const bytes = new Uint8Array(addr - start);
+  for (const { line, addr, mnemonic, args, items } of statements) {
+    let pos = addr - start;
+    const byte = value => { bytes[pos++] = checked(value, -128, 255, "8bit 値"); };
+    const word = value => {
+      checked(value, -32768, 65535, "16bit 値");
+      bytes[pos++] = value & 255;
+      bytes[pos++] = (value >> 8) & 255;
+    };
     try {
-      if (st.mnemonic === "DB") {
-        for (const item of st.items) emitDbItem(item, labels, bytes);
+      if (mnemonic === "DS") continue;
+      if (items) {
+        for (const item of items) {
+          if (mnemonic === "DW") word(parseOperand(item, labels));
+          else if (/^"[^"]*"$/.test(item)) {
+            for (let i = 1; i < item.length - 1; i++) byte(item.charCodeAt(i));
+          } else byte(parseOperand(item, labels));
+        }
       } else {
-        const operand = parseOperand(st.operandStr, labels);
-        bytes.push(OP[st.mnemonic], operand & 0xFF, (operand >> 8) & 0xFF);
+        const ins = ISA[OP[mnemonic]];
+        const v = args ? parseOperand(args, labels) : 0;
+        bytes[pos++] = ins.opcode;
+        if (ins.operand === "byte") byte(v); // 上位はゼロ
+        else if (ins.operand === "addr" || ins.operand === "branch") word(checked(v, 0, 65535, "アドレス"));
+        else word(v);
       }
-    } catch (e) {
-      throw lineError(st.lineNo, e.message);
-    }
+    } catch (error) { throw lineError(line, error); }
   }
-  return new Uint8Array(bytes);
+  return { bytes, start, labels, lines };
 }
 
-function lineError(lineNo, message) {
-  return new Error(`Line ${lineNo}: ${message}`);
-}
-
-// =========================================================
-// 字句処理
-// =========================================================
-
-// 引用符の外にある ';' 以降を取り除く（"a;b" や ';' を壊さない）
-function stripComment(line) {
-  let quote = null;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (quote) {
-      if (ch === quote) quote = null;
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === ";") {
-      return line.slice(0, i);
-    }
-  }
-  return line;
-}
-
-// 引用符の外にあるカンマで分割（',' や "a,b" を壊さない）
-function splitOperands(s) {
-  if (!s.trim()) return [];
-  const out = [];
-  let cur = "", quote = null;
-  for (const ch of s) {
-    if (quote) {
-      if (ch === quote) quote = null;
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === ",") {
-      out.push(cur.trim());
-      cur = "";
-      continue;
-    }
-    cur += ch;
-  }
-  out.push(cur.trim());
-  return out;
-}
-
-// =========================================================
-// オペランドの解釈
-// =========================================================
-function parseOperand(s, labels) {
-  s = (s || "").trim();
-  if (!s) return 0;
-
-  // LO(式) / HI(式): 16bit値の下位・上位バイト
-  const fn = s.match(/^(LO|HI)\((.*)\)$/i);
-  if (fn) {
-    const v = parseOperand(fn[2], labels);
-    return fn[1].toUpperCase() === "LO" ? v & 0xFF : (v >> 8) & 0xFF;
-  }
-
-  if (labels.has(s)) return labels.get(s) & 0xFFFF;
-
-  let m;
-  if ((m = s.match(/^(?:0x|\$)([0-9a-f]+)$/i))) return parseInt(m[1], 16) & 0xFFFF;
-  if (/^-?\d+$/.test(s))                         return parseInt(s, 10) & 0xFFFF;
-  if ((m = s.match(/^'(.)'$/)))                  return m[1].charCodeAt(0) & 0xFF;
-
-  throw new Error("Invalid operand: " + s);
-}
-
-// =========================================================
-// DB ディレクティブ
-// =========================================================
-function isStringLiteral(t) {
-  return t.length >= 2 && t.startsWith('"') && t.endsWith('"');
-}
-
-function dbItemSize(item) {
-  return isStringLiteral(item) ? item.length - 2 : 1;
-}
-
-function emitDbItem(item, labels, out) {
-  if (isStringLiteral(item)) {
-    for (let i = 1; i < item.length - 1; i++) out.push(item.charCodeAt(i) & 0xFF);
-  } else {
-    out.push(parseOperand(item, labels) & 0xFF);
-  }
-}
+function assemble(source) { return assembleProgram(source).bytes; }
