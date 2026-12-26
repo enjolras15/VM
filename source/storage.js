@@ -91,23 +91,44 @@ class DiskLibrary {
   async flush(item) {
     while (item.unsaved) {
       item.unsaved = false;
-      await new Promise((resolve, reject) => {
-        const tx = this.db.transaction("images", "readwrite");
-        const store = tx.objectStore("images");
-        const req = store.get(item.id);
-        let conflict = false;
-        req.onsuccess = () => {
-          if ((req.result?.revision ?? 0) !== item.revision) {
-            conflict = true;
-            tx.abort();
-            return;
-          }
-          store.put({ name: item.name, image: item.image, id: item.id, revision: item.revision + 1 });
-        };
-        tx.oncomplete = () => { item.revision++; resolve(); };
-        tx.onabort = () => reject(new Error(conflict ? "他のタブの更新を検出しました" : "保存できませんでした"));
-      });
+      await this.updateRecord(item, store => store.put({
+        name: item.name, image: item.image, id: item.id, revision: item.revision + 1
+      }));
+      item.revision++;
     }
+  }
+
+  get canDelete() {
+    return !!this.current && this.current.id !== this.system.id && !this.pending;
+  }
+
+  async deleteCurrent(id) {
+    if (!this.canDelete || this.current.id !== id) throw new Error("このディスクは削除できません");
+    if (this.db) {
+      this.pending = this.updateRecord(this.current, store => store.delete(id));
+      try { await this.pending; }
+      finally { this.pending = null; }
+    }
+    this.items.delete(id);
+    this.current = null;
+  }
+
+  // 保存と削除は、別タブによる更新の確認と同じトランザクションで行う。
+  updateRecord(item, change) {
+    return new Promise((resolve, reject) => {
+      const tx = this.db.transaction("images", "readwrite");
+      const store = tx.objectStore("images");
+      const req = store.get(item.id);
+      let conflict = false;
+      req.onsuccess = () => {
+        if ((req.result?.revision ?? 0) !== item.revision) {
+          conflict = true;
+          tx.abort();
+        } else change(store);
+      };
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(new Error(conflict ? "他のタブの更新を検出しました" : "ディスクを更新できませんでした"));
+    });
   }
 }
 

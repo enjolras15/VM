@@ -15,6 +15,7 @@
   <symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></symbol>
   <symbol id="drive" viewBox="0 0 24 24"><path d="M3 3h15l3 3v15H3zM7 3v6h9V3M7 21v-8h10v8"/></symbol>
   <symbol id="eject" viewBox="0 0 24 24"><path d="m3 14 9-10 9 10zM3 19h18"/></symbol>
+  <symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
   <symbol id="save" viewBox="0 0 24 24"><path d="M12 3v13l-5-5m5 5 5-5M3 15v6h18v-6"/></symbol>
   <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="m6 4 13 8-13 8z"/></symbol>
   <symbol id="step" viewBox="0 0 24 24"><path d="m4 5 11 7-11 7zM19 4v16"/></symbol>
@@ -61,6 +62,7 @@
         <select id="media" aria-label="ドライブ A"></select>
         <button id="eject-btn" class="square" title="取り出す" aria-label="取り出す"><svg><use href="#eject"/></svg></button>
         <button id="download" title="現在のディスクを .img で保存"><svg><use href="#save"/></svg>.img</button>
+        <button id="delete-btn" class="square" title="ディスクを削除" aria-label="ディスクを削除" aria-haspopup="dialog" disabled><svg><use href="#trash"/></svg></button>
       </div>
       <div class="disk-options">
         <span id="storage"></span>
@@ -167,6 +169,21 @@
   </section>
 </main>
 <dialog id="zoom-modal" aria-label="VM 画面の拡大表示"></dialog>
+<dialog id="delete-panel" class="panel" aria-labelledby="delete-title" aria-describedby="delete-name delete-note">
+  <div class="panel-title">
+    <svg><use href="#trash"/></svg><h2 id="delete-title">ディスクを削除しますか？</h2>
+    <button class="dismiss" aria-label="削除をキャンセル">×</button>
+  </div>
+  <div class="panel-inset">
+    <div class="readout"><strong id="delete-name"></strong></div>
+    <p id="delete-note">このブラウザからディスクと中のデータをすべて削除します。元の .img ファイルは残ります。<br><strong>この操作は取り消せません。</strong></p>
+    <p class="warning" id="delete-error" role="alert"></p>
+    <div class="panel-actions">
+      <button id="delete-cancel" autofocus>キャンセル</button>
+      <button id="delete-confirm" class="danger">削除する</button>
+    </div>
+  </div>
+</dialog>
 <dialog id="network-panel" class="panel" aria-labelledby="network-title">
   <div class="panel-title">
     <svg><use href="#network"/></svg><h2 id="network-title">North 接続</h2>

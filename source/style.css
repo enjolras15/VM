@@ -150,6 +150,8 @@ body:has(dialog[open]) { overflow: hidden }
 .drive-bar svg { width: 18px; height: 18px }
 #media { flex: 1; min-width: 0 }
 .square { width: 38px; padding: 0 }
+#delete-btn:enabled { color: #912e19 }
+#delete-name { overflow-wrap: anywhere; white-space: pre-wrap }
 .disk-options { font-size: 12px; color: #465554; flex-wrap: wrap; gap: 7px 16px }
 .disk-options label { gap: 6px; cursor: pointer }
 #storage { margin-right: auto }
@@ -415,6 +417,8 @@ summary::-webkit-details-marker { display: none }
   .editor { --code: 13px/1.7 var(--mono) }
 }
 @media (max-width: 380px) {
+  .drive-bar { gap: 5px }
+  .drive-bar label svg, #download svg { display: none }
   .ports svg { display: none }
   .panel-actions button { flex: 1 }
   .vents { display: none }

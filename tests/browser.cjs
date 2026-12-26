@@ -62,8 +62,33 @@ async function session(engine, url) {
     await wait(() => !library.pending);
     assert.match(await text(), /SAVED/);
     assert.equal(await page.evaluate(() => library.current.revision > 0), true);
+
+    step = "delete a duplicate system disk, keeping the original";
+    assert.ok(await page.isDisabled("#delete-btn"));
+    await page.selectOption("#media", "fresh");
+    await page.waitForFunction(() => !changingMedia && !library.pending);
+    const duplicate = await page.inputValue("#media");
+    await click("#delete-btn");
+    assert.equal(await page.textContent("#delete-name"), "VM-8 System (2)");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "delete-cancel");
+    await page.keyboard.press("F2");
+    assert.equal(await page.isVisible("#bios-panel"), false);
+    await page.keyboard.press("Enter");
+    assert.equal(await page.isVisible("#delete-panel"), false);
+    await click("#delete-btn");
+    await page.keyboard.press("Escape");
+    await wait(() => !$("delete-panel").open);
+    assert.equal(await page.inputValue("#media"), duplicate);
+    assert.ok(await page.evaluate(() => vm.disk.image === library.current.image));
+    await click("#delete-btn");
+    await click("#delete-confirm");
+    await wait(() => !$("delete-panel").open);
+    assert.equal(await page.inputValue("#media"), "");
+    assert.ok(await page.isDisabled("#delete-btn"));
+    assert.ok(await page.evaluate(() => !vm.disk.image && !library.current && library.items.size === 1));
     await page.reload();
     await wait(() => vm.cpu.waiting && ready);
+    assert.equal(await page.evaluate(() => library.items.size), 1);
     await click("#screen");
     await type("run ui.bas");
     assert.match(await text(), /browser A>$/);
@@ -87,6 +112,10 @@ async function session(engine, url) {
     await page.keyboard.press("Enter");
     await wait(() => vm.cpu.waiting && vm.keys.length === 0);
     assert.match(await text(), /VM-8 DOS/);
+    await click("#delete-btn");
+    assert.equal(await page.textContent("#delete-name"), "test.img");
+    await click("#delete-cancel");
+    assert.ok(await page.isChecked("#protect"));
 
     step = "breakpoint, step, resume, rerun";
     await click("#line-numbers div:nth-child(4)");
@@ -287,6 +316,32 @@ async function storageChecks(browser, url) {
     await a.waitForFunction(() => ready);
     assert.equal(await a.evaluate(() => vm.flash.options), 2);
     assert.equal(await a.evaluate(() => vm.disk.image.at(-512)), 12);
+
+    // An update from another tab during confirmation must prevent deletion.
+    await a.waitForFunction(() => vm.cpu.waiting);
+    await a.selectOption("#media", "blank");
+    await a.waitForFunction(() => !changingMedia && !library.pending);
+    const data = await a.inputValue("#media");
+    await b.reload();
+    await b.waitForFunction(() => ready && vm.cpu.waiting);
+    await b.selectOption("#media", data);
+    await b.waitForFunction(() => !changingMedia);
+    await a.click("#delete-btn");
+    assert.deepEqual(await write(b, 23), [23, false]);
+    await a.click("#delete-confirm");
+    await a.waitForSelector("#delete-error");
+    assert.match(await a.innerText("#delete-error"), /他のタブ/);
+    await a.click("#delete-cancel");
+    assert.equal(await a.inputValue("#media"), data);
+    await a.reload();
+    await a.waitForFunction(() => ready && vm.cpu.waiting);
+    await a.selectOption("#media", data);
+    await a.waitForFunction(() => !changingMedia);
+    assert.equal(await a.evaluate(() => vm.disk.image.at(-512)), 23);
+    await b.click("#delete-btn");
+    await b.click("#delete-confirm");
+    await b.waitForFunction(() => !vm.disk.image);
+    assert.deepEqual(await write(a, 35), [35, true]);
     await a.goto(new URL("manual.html", url).href);
     await a.setViewportSize({ width: 320, height: 600 });
     assert.equal(await a.evaluate(() => document.documentElement.scrollWidth), 320);
@@ -306,6 +361,9 @@ async function storageChecks(browser, url) {
     await denied.waitForFunction(() => vm.cpu.waiting && !vm.keys.length);
     assert.equal(await denied.evaluate(() => vm.disk.image[30 * 512]), 84);
     assert.ok(await denied.isEnabled("#download"));
+    await denied.click("#delete-btn");
+    await denied.click("#delete-confirm");
+    assert.ok(await denied.evaluate(() => !vm.disk.image && library.items.size === 1));
     console.log("conflict, fallback, manual passed");
   } finally { await context.close(); }
 }

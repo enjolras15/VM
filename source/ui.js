@@ -309,7 +309,8 @@ document.addEventListener("keydown", e => {
   }
 });
 
-// ドライブ。読み込み完了まで CPU を進めず、別のメディアへの誤書き込みを防ぐ。
+// ドライブ。読み込み中と削除確認中は CPU を進めず、別のメディアへの誤書き込みを防ぐ。
+const deletePanel = $("delete-panel");
 let changingMedia = false;
 function updateDrive() {
   const disk = vm.disk;
@@ -319,6 +320,8 @@ function updateDrive() {
   $("eject-btn").disabled = $("download").disabled = $("protect").disabled = locked || !disk.image;
   $("protect").checked = !!disk.protected;
   const item = library.current;
+  $("delete-btn").disabled = locked || !library.canDelete;
+  $("delete-btn").title = item?.id === library.system.id ? "標準のシステムディスクは削除できません" : "ディスクを削除";
   const failure = !library.db || item?.failed;
   $("storage").classList.toggle("error", !!failure);
   $("storage").textContent = changingMedia ? "読み込み中" : !item ? "未挿入" :
@@ -339,7 +342,7 @@ function listMedia() {
 }
 
 async function mount(id, file) {
-  if (vm.disk.busy || changingMedia) { listMedia(); return; }
+  if (vm.disk.busy || changingMedia || deletePanel.open) { listMedia(); return; }
   changingMedia = true;
   updateDrive();
   try {
@@ -377,6 +380,33 @@ $("file").onchange = e => {
   e.target.value = "";
 };
 action("eject-btn", () => mount(""));
+action("delete-btn", () => {
+  $("delete-name").textContent = library.current.name;
+  $("delete-confirm").value = library.current.id;
+  $("delete-error").textContent = "";
+  deletePanel.showModal();
+});
+$("delete-cancel").onclick = () => deletePanel.close();
+deletePanel.oncancel = e => { if (library.pending) e.preventDefault(); };
+action("delete-confirm", async () => {
+  if (!deletePanel.open || vm.disk.busy || changingMedia || library.pending) return;
+  const name = library.current.name;
+  const buttons = deletePanel.querySelectorAll("button");
+  for (const btn of buttons) btn.disabled = true;
+  try {
+    await library.deleteCurrent($("delete-confirm").value);
+    vm.disk.mount(null);
+    listMedia();
+    updateDrive();
+    deletePanel.close();
+    $("media").focus({ preventScroll: true });
+    notice("「" + name + "」を削除しました");
+  } catch (error) {
+    $("delete-error").textContent = error.message + "。削除を中止しました";
+  } finally {
+    for (const btn of buttons) btn.disabled = false;
+  }
+});
 action("download", () => {
   const name = library.current.name.replace(/\.img$/i, "");
   download(name + ".img", vm.disk.image);
