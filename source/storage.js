@@ -102,32 +102,58 @@ class DiskLibrary {
     return !!this.current && this.current.id !== this.system.id && !this.pending;
   }
 
+  async renameCurrent(id, name) {
+    const item = this.current;
+    if (!item || item.id !== id || this.pending) throw new Error("このディスクの名前は変更できません");
+    name = name.trim();
+    if (!name) throw new Error("ディスク名を入力してください");
+    if (name === item.name) return;
+    const duplicate = "同じ名前のディスクがあります。別の名前を入力してください";
+    if ([...this.items.values()].some(other => other.name === name)) throw new Error(duplicate);
+    if (this.db) {
+      await this.editRecord(item, (store, abort) => {
+        // ダイアログを開いた後に別タブで付いた名前も確認する。
+        const check = store.index("name").getKey(name);
+        check.onsuccess = () => {
+          if (check.result !== undefined) abort(duplicate);
+          else store.put({ id, name, image: item.image, revision: item.revision + 1 });
+        };
+      });
+      item.revision++;
+    }
+    item.name = name;
+  }
+
   async deleteCurrent(id) {
     if (!this.canDelete || this.current.id !== id) throw new Error("このディスクは削除できません");
-    if (this.db) {
-      this.pending = this.updateRecord(this.current, store => store.delete(id));
-      try { await this.pending; }
-      finally { this.pending = null; }
-    }
+    if (this.db) await this.editRecord(this.current, store => store.delete(id));
     this.items.delete(id);
     this.current = null;
   }
 
-  // 保存と削除は、別タブによる更新の確認と同じトランザクションで行う。
+  async editRecord(item, change) {
+    this.pending = this.updateRecord(item, change);
+    try { await this.pending; }
+    finally { this.pending = null; }
+  }
+
+  // 保存・名前変更・削除は、別タブによる更新の確認と同じトランザクションで行う。
   updateRecord(item, change) {
     return new Promise((resolve, reject) => {
       const tx = this.db.transaction("images", "readwrite");
       const store = tx.objectStore("images");
       const req = store.get(item.id);
-      let conflict = false;
+      let message = "ディスクを更新できませんでした";
+      const abort = reason => {
+        message = reason;
+        tx.abort();
+      };
       req.onsuccess = () => {
-        if ((req.result?.revision ?? 0) !== item.revision) {
-          conflict = true;
-          tx.abort();
-        } else change(store);
+        if ((req.result?.revision ?? 0) !== item.revision) abort("他のタブの更新を検出しました");
+        else change(store, abort);
       };
       tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(new Error(conflict ? "他のタブの更新を検出しました" : "ディスクを更新できませんでした"));
+      tx.onabort = () => reject(new Error(message));
     });
   }
 }

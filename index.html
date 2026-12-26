@@ -14,6 +14,7 @@
   <symbol id="book" viewBox="0 0 24 24"><path d="M12 6c-2-2-6-2-10-2v15c4 0 8 0 10 2 2-2 6-2 10-2V4c-4 0-8 0-10 2v15"/></symbol>
   <symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></symbol>
   <symbol id="drive" viewBox="0 0 24 24"><path d="M3 3h15l3 3v15H3zM7 3v6h9V3M7 21v-8h10v8"/></symbol>
+  <symbol id="pencil" viewBox="0 0 24 24"><path d="M3 21l5-1L21 7l-4-4L4 16zM14 6l4 4M4 16l4 4"/></symbol>
   <symbol id="eject" viewBox="0 0 24 24"><path d="m3 14 9-10 9 10zM3 19h18"/></symbol>
   <symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
   <symbol id="save" viewBox="0 0 24 24"><path d="M12 3v13l-5-5m5 5 5-5M3 15v6h18v-6"/></symbol>
@@ -60,6 +61,7 @@
       <div class="drive-bar">
         <label for="media"><svg><use href="#drive"/></svg>A<span class="lamp" id="disk-led"></span></label>
         <select id="media" aria-label="ドライブ A"></select>
+        <button id="rename-btn" class="square" title="ディスク名を変更" aria-label="ディスク名を変更" aria-haspopup="dialog" disabled><svg><use href="#pencil"/></svg></button>
         <button id="eject-btn" class="square" title="取り出す" aria-label="取り出す"><svg><use href="#eject"/></svg></button>
         <button id="download" title="現在のディスクを .img で保存"><svg><use href="#save"/></svg>.img</button>
         <button id="delete-btn" class="square" title="ディスクを削除" aria-label="ディスクを削除" aria-haspopup="dialog" disabled><svg><use href="#trash"/></svg></button>
@@ -169,6 +171,22 @@
   </section>
 </main>
 <dialog id="zoom-modal" aria-label="VM 画面の拡大表示"></dialog>
+<dialog id="rename-panel" class="panel" aria-labelledby="rename-title">
+  <div class="panel-title">
+    <svg><use href="#pencil"/></svg><h2 id="rename-title">ディスク名を変更</h2>
+    <button class="dismiss" aria-label="名前の変更をキャンセル">×</button>
+  </div>
+  <div class="panel-inset">
+    <label for="rename-input">新しい名前</label>
+    <input id="rename-input" type="text" autocomplete="off" spellcheck="false" aria-describedby="rename-note rename-error" autofocus>
+    <p id="rename-note">書き出す .img には新しい名前を使います。元のファイル名は変わりません。</p>
+    <p class="warning" id="rename-error" role="alert"></p>
+    <div class="panel-actions">
+      <button id="rename-cancel">キャンセル</button>
+      <button id="rename-confirm" class="apply">変更する</button>
+    </div>
+  </div>
+</dialog>
 <dialog id="delete-panel" class="panel" aria-labelledby="delete-title" aria-describedby="delete-name delete-note">
   <div class="panel-title">
     <svg><use href="#trash"/></svg><h2 id="delete-title">ディスクを削除しますか？</h2>

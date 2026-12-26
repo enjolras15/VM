@@ -9,7 +9,7 @@ function setupPanels(firmwareStore) {
   const key = $("north-key");
   const scopes = { home: "ホームのみ", read: "読み取り", write: "読み書き" };
   const bankName = n => n ? "B" : "A";
-  const dialogs = [bios, net, $("delete-panel")];
+  const dialogs = [bios, net, $("rename-panel"), $("delete-panel")];
   const busy = () => dialogs.some(panel => panel.open);
 
   function sync() {

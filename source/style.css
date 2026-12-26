@@ -215,8 +215,9 @@ body:has(dialog[open]) { overflow: hidden }
 .panel p { font-size: 13px; line-height: 1.65; margin: 14px 0; color: #3c4e51; overflow-wrap: anywhere }
 .panel p:empty { display: none }
 .panel label { display: flex; justify-content: flex-start; font-weight: 600; margin: 16px 0 6px; font-size: 13px }
-.panel select, #north-key { width: 100%; padding: 9px 11px; min-height: 40px }
-#north-key { background: #fcfcfa; border: 1px solid var(--edge); border-radius: 4px; font-size: 16px }
+.panel select, #north-key, #rename-input { width: 100%; padding: 9px 11px; min-height: 40px }
+#north-key, #rename-input { background: #fcfcfa; border: 1px solid var(--edge); border-radius: 4px; font-size: 16px }
+#rename-panel label { margin-top: 0 }
 .panel .toggle { gap: 9px; cursor: pointer; margin-block: 17px }
 .panel .guard { border-top: 1px solid var(--edge); padding-top: 18px }
 .switches { border-bottom: 1px solid var(--edge); margin-top: 14px; gap: 4px }
@@ -416,9 +417,15 @@ summary::-webkit-details-marker { display: none }
   #memory-picker { margin-left: 0 }
   .editor { --code: 13px/1.7 var(--mono) }
 }
-@media (max-width: 380px) {
-  .drive-bar { gap: 5px }
+@media (max-width: 420px) {
+  .drive-bar { gap: 4px }
+  .drive-bar label { margin-right: 0 }
   .drive-bar label svg, #download svg { display: none }
+  .square { width: 34px }
+  #media, #download { padding-inline: 4px }
+}
+@media (max-width: 380px) {
+  #media { font-size: 11px; padding-inline: 2px }
   .ports svg { display: none }
   .panel-actions button { flex: 1 }
   .vents { display: none }
