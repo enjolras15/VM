@@ -83,7 +83,7 @@ function colorCode(code) {
       let cls;
       if (token[0] === ";") cls = "comment";
       else if (token.endsWith(":")) cls = "label";
-      else if (Object.hasOwn(OP, upper) || ["DB","DW","DS","ORG","EQU"].includes(upper)) cls = "mnemonic";
+      else if (Object.hasOwn(OP, upper) || ["DB","DW","DS","ORG","EQU","UTF8"].includes(upper)) cls = "mnemonic";
       else if (/^['"$%\d]/.test(token)) cls = "literal";
       else return token;
       return '<span class="' + cls + '">' + token + "</span>";

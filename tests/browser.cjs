@@ -204,6 +204,8 @@ async function session(engine, url) {
     await wait(() => vm.cpu.halted);
     assert.equal(await text(), "V");
     assert.deepEqual(errors, []);
+    step = "NIC and BIOS";
+    await require("./panels.cjs")(browser, url, engine);
     console.log(engine + " passed");
   } catch (err) {
     console.error(engine, step, errors, await page.locator("#notice").textContent());
@@ -215,6 +217,11 @@ async function session(engine, url) {
 
 async function main() {
   const server = http.createServer((req, res) => {
+    if (req.url === "/echo" && req.method === "POST" && req.headers["content-type"] === "application/json") {
+      res.writeHead(201, {"Content-Type":"application/json"});
+      req.pipe(res);
+      return;
+    }
     if (req.url === "/note") { res.end("LOCAL TEST"); return; }
     if (!/^\/(index\.html|manual\.html|source\/[a-z]+\.(js|css|png))$/.test(req.url)) {
       res.writeHead(404).end();
@@ -269,8 +276,16 @@ async function storageChecks(browser, url) {
     assert.deepEqual(await write(a, 12), [12, false]);
     assert.deepEqual(await write(b, 45), [45, true]);
     assert.match(await b.innerText("#storage"), /他のタブ/);
+    const setCMOS = (page, bits) => page.evaluate(async options => {
+      vm.flash.configure(1, options);
+      await firmwareStore.pending;
+      return firmwareStore.error;
+    }, bits);
+    assert.equal(await setCMOS(a, 2), "");
+    assert.match(await setCMOS(b, 4), /他のタブ/);
     await a.reload();
     await a.waitForFunction(() => ready);
+    assert.equal(await a.evaluate(() => vm.flash.options), 2);
     assert.equal(await a.evaluate(() => vm.disk.image.at(-512)), 12);
     await a.goto(new URL("manual.html", url).href);
     await a.setViewportSize({ width: 320, height: 600 });
@@ -280,6 +295,7 @@ async function storageChecks(browser, url) {
     await denied.goto(url);
     await denied.waitForFunction(() => vm.cpu.waiting);
     assert.match(await denied.innerText("#storage"), /ブラウザ保存が使えません/);
+    assert.match(await denied.evaluate(() => firmwareStore.error), /このタブのみ/);
     await denied.selectOption("#media", "blank");
     await denied.waitForFunction(() => !changingMedia && library.current.name === "Data");
     await denied.click("#screen");

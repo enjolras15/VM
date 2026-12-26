@@ -100,7 +100,11 @@ function assembleProgram(source, origin = 0) {
         return;
       }
       const st = { line, addr, mnemonic, args };
-      if (mnemonic === "DB" || mnemonic === "DW") {
+      if (mnemonic === "UTF8") {
+        if (!/^(?:"[^"]*"|'[^']*')$/.test(args)) throw new Error("UTF8 には引用符で囲んだ文字列を指定してください");
+        st.utf8 = new TextEncoder().encode(args.slice(1, -1));
+        addr += st.utf8.length;
+      } else if (mnemonic === "DB" || mnemonic === "DW") {
         st.items = splitOutside(args, ",");
         for (const item of st.items) {
           if (!item) throw new Error(mnemonic + " に空の値があります");
@@ -123,7 +127,7 @@ function assembleProgram(source, origin = 0) {
   });
 
   const bytes = new Uint8Array(addr - start);
-  for (const { line, addr, mnemonic, args, items } of statements) {
+  for (const { line, addr, mnemonic, args, items, utf8 } of statements) {
     let pos = addr - start;
     const byte = value => { bytes[pos++] = checked(value, -128, 255, "8bit 値"); };
     const word = value => {
@@ -133,6 +137,7 @@ function assembleProgram(source, origin = 0) {
     };
     try {
       if (mnemonic === "DS") continue;
+      if (utf8) { bytes.set(utf8, pos); continue; }
       if (items) {
         for (const item of items) {
           if (mnemonic === "DW") word(parseOperand(item, labels));

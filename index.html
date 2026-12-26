@@ -20,6 +20,8 @@
   <symbol id="step" viewBox="0 0 24 24"><path d="m4 5 11 7-11 7zM19 4v16"/></symbol>
   <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 4v16M16 4v16"/></symbol>
   <symbol id="more" viewBox="0 0 24 24"><path stroke-width="3" d="M5 12h.1M12 12h.1M19 12h.1"/></symbol>
+  <symbol id="chip" viewBox="0 0 24 24"><path d="M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></symbol>
+  <symbol id="network" viewBox="0 0 24 24"><path d="M8 3h8v6H8zM2 15h7v6H2zM15 15h7v6h-7zM12 9v3m-7 3v-3h14v3"/></symbol>
 </svg>
 <main>
   <header>
@@ -63,7 +65,12 @@
       <div class="disk-options">
         <span id="storage"></span>
         <label><input id="protect" type="checkbox">書き込み保護</label>
-        <label title="実行中のプログラムにブラウザ経由のHTTP GETを許可"><input id="nic" type="checkbox" autocomplete="off">NIC</label>
+      </div>
+      <div class="ports">
+        <button id="setup" aria-haspopup="dialog" title="BIOS 設定と復旧 (F2)" disabled><svg><use href="#chip"/></svg>BIOS 設定</button>
+        <span id="rom-summary">A · 保護中</span>
+        <label title="実行中のプログラムにブラウザ経由の HTTP 通信を許可"><input id="nic" type="checkbox" autocomplete="off">NIC</label>
+        <button id="connection" aria-haspopup="dialog" disabled><svg><use href="#network"/></svg><span>North 接続</span></button>
       </div>
       <input id="file" type="file" accept=".img,application/octet-stream" hidden>
       <div id="pad" aria-label="ジョイスティック">
@@ -97,9 +104,12 @@
             <option value="stick">Stick · ジョイスティック</option>
             <option value="disk">Disk · セクタ読み出し</option>
             <option value="nic">NIC · HTTP GET</option>
+            <option value="json">JSON · ローカルに POST</option>
+            <option value="north">North · ホームタイムライン</option>
+            <option value="flash">Flash · BIOS 起動メッセージ</option>
           </optgroup>
           <optgroup label="システムのソースを見る">
-            <option value="bios">BIOS ROM</option>
+            <option value="bios">標準 BIOS ROM</option>
             <option value="dos">DOS + BASIC</option>
           </optgroup>
         </select>
@@ -157,19 +167,98 @@
   </section>
 </main>
 <dialog id="zoom-modal" aria-label="VM 画面の拡大表示"></dialog>
+<dialog id="network-panel" class="panel" aria-labelledby="network-title">
+  <div class="panel-title">
+    <svg><use href="#network"/></svg><h2 id="network-title">North 接続</h2>
+    <button class="dismiss" aria-label="接続設定を閉じる">×</button>
+  </div>
+  <div class="panel-inset">
+    <div class="readout"><strong>api.north.rip</strong><span id="network-state"></span></div>
+    <p id="network-help">ホームには読み取り専用の API キーか、posts.read 権限の OAuth アクセストークンを使えます。</p>
+    <label for="north-key">API キー / アクセストークン</label>
+    <input id="north-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="2048" placeholder="キーを貼り付け" aria-describedby="network-help">
+    <label for="north-scope">VM に許可する操作</label>
+    <select id="north-scope">
+      <option value="home">ホームの取得のみ</option>
+      <option value="read">North API の読み取り</option>
+      <option value="write">North API の読み取りと書き込み</option>
+    </select>
+    <p>設定すると NIC がオンになります。鍵はこのタブのメモリで保持し、NIC をオフにすると破棄します。通信を許可する間は信頼できるプログラムだけを実行してください。</p>
+    <p class="warning" id="network-error" role="alert"></p>
+    <div class="panel-actions">
+      <button id="north-clear">鍵を破棄</button>
+      <button id="north-connect" class="apply">設定してサンプルを開く</button>
+    </div>
+  </div>
+</dialog>
+<dialog id="bios-panel" class="panel" aria-labelledby="bios-title">
+  <div class="panel-title">
+    <svg><use href="#chip"/></svg><h2 id="bios-title">BIOS 設定</h2><kbd>F2</kbd>
+    <button class="dismiss" aria-label="BIOS 設定を閉じる">×</button>
+  </div>
+  <div class="panel-inset">
+    <div class="readout"><strong id="rom-state"></strong><span id="rom-status"></span></div>
+    <nav class="switches" aria-label="BIOS 設定の項目">
+      <button data-bios="startup" aria-pressed="true">起動設定</button>
+      <button data-bios="flash" aria-pressed="false">書き換え</button>
+      <button data-bios="recovery" aria-pressed="false">復旧</button>
+    </nav>
+    <section id="startup">
+      <label for="boot-bank">起動する BIOS</label>
+      <select id="boot-bank"></select>
+      <label for="boot-order">起動順序</label>
+      <select id="boot-order">
+        <option value="0">ドライブ A → ROM モニタ</option>
+        <option value="1">ROM モニタ → Enter でドライブ A</option>
+      </select>
+      <label class="toggle"><input id="fast-post" type="checkbox">高速起動（RAM 検査を省略）</label>
+      <label class="toggle"><input id="block-nic" type="checkbox">BIOS で NIC を無効化</label>
+      <p>設定は CMOS に保存します。再起動で RAM は消去されます。</p>
+      <div class="panel-actions"><button id="bios-apply" class="apply">保存して再起動</button></div>
+    </section>
+    <section id="flash" hidden>
+      <p>標準ソースを複製して編集するか、8 KiB の .bin を選べます。対象は現在の起動バンクです。</p>
+      <div class="panel-actions">
+        <button id="bios-copy">標準ソースを複製</button>
+        <button id="bios-export">現在の .bin を保存</button>
+      </div>
+      <label class="toggle guard"><input id="rom-protect" type="checkbox" checked>フラッシュ書き込み保護</label>
+      <p>保護を外すと実行中のコードを一時停止します。再開後は VM からも書き込めます。リセットまたは電源オフで再び保護されます。</p>
+      <p id="rom-source"></p>
+      <div class="panel-actions">
+        <button id="bios-import">.bin から書き込む</button>
+        <button id="bios-burn" class="apply">エディタから書き込む</button>
+      </div>
+      <input id="bios-file" type="file" accept=".bin,application/octet-stream" hidden>
+    </section>
+    <section id="recovery" hidden>
+      <p>起動できないときは、起動設定で予備 BIOS に切り替えられます。復旧すると選択したバンクと CMOS を初期化し、そのバンクで再起動します。</p>
+      <label for="restore-bank">復旧する BIOS</label>
+      <select id="restore-bank"></select>
+      <p>もう片方の BIOS と仮想ディスクは保持します。</p>
+      <div class="panel-actions"><button id="bios-recover" class="danger">工場出荷状態に戻す</button></div>
+    </section>
+    <p id="rom-save" role="status"></p>
+    <p id="bios-error" class="warning" role="alert"></p>
+  </div>
+</dialog>
 <noscript>VM-8 の実行には JavaScript が必要です。</noscript>
 <script src="source/machine.js"></script>
 <script src="source/assembler.js"></script>
 <script src="source/devices.js"></script>
+<script src="source/nic.js"></script>
+<script src="source/firmware.js"></script>
 <script src="source/computer.js"></script>
 <script src="source/bios.js"></script>
 <script src="source/dos.js"></script>
 <script src="source/basic.js"></script>
 <script src="source/disk.js"></script>
 <script src="source/video.js"></script>
+<script src="source/north.js"></script>
 <script src="source/demos.js"></script>
 <script src="source/storage.js"></script>
 <script src="source/editor.js"></script>
+<script src="source/panels.js"></script>
 <script src="source/ui.js"></script>
 </body>
 </html>

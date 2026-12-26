@@ -110,3 +110,72 @@ class DiskLibrary {
     }
   }
 }
+
+// フロッピーとは別の保存領域。CMOS と両 ROM は 1 回のトランザクションで確定する。
+class FirmwareStore {
+  constructor(flash) {
+    this.flash = flash;
+    this.revision = 0;
+    this.db = this.pending = null;
+    this.error = "";
+    this.dirty = false;
+    this.onChange = () => {};
+    flash.onChange = () => this.save();
+  }
+  async open() {
+    try {
+      this.db = await new Promise((resolve, reject) => {
+        const req = indexedDB.open("vm8-firmware", 1);
+        req.onupgradeneeded = () => req.result.createObjectStore("chip");
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = req.onblocked = () => reject(new Error());
+      });
+      const state = await new Promise((resolve, reject) => {
+        const req = this.db.transaction("chip").objectStore("chip").get("bios");
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      if (state) {
+        this.flash.load(state);
+        this.revision = state.revision;
+      }
+    } catch {
+      this.error = "BIOS の保存領域を利用できません。変更はこのタブのみ有効です";
+      this.db?.close();
+      this.db = null;
+    }
+  }
+  save() {
+    this.dirty = true;
+    if (this.db && !this.pending && !this.error) {
+      this.pending = this.flush().catch(error => {
+        this.dirty = true;
+        this.error = error.message + "。未保存の BIOS は .bin で退避してください";
+      }).finally(() => {
+        this.pending = null;
+        this.onChange();
+      });
+    }
+    this.onChange();
+  }
+  async flush() {
+    while (this.dirty) {
+      this.dirty = false;
+      const next = { ...this.flash.snapshot(), revision: this.revision + 1 };
+      await new Promise((resolve, reject) => {
+        const tx = this.db.transaction("chip", "readwrite");
+        const store = tx.objectStore("chip");
+        const read = store.get("bios");
+        let conflict = false;
+        read.onsuccess = () => {
+          if ((read.result?.revision ?? 0) !== this.revision) {
+            conflict = true;
+            tx.abort();
+          } else store.put(next, "bios");
+        };
+        tx.oncomplete = () => { this.revision = next.revision; resolve(); };
+        tx.onabort = () => reject(new Error(conflict ? "他のタブが BIOS を更新しました" : "BIOS を保存できませんでした"));
+      });
+    }
+  }
+}

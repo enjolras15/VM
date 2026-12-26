@@ -2,9 +2,8 @@
 
 class Computer {
   constructor(rom) {
-    if (rom.length !== MEM_SIZE - ROM_BASE) throw new Error("ROM は 8 KiB 必要です");
     this.mem = new Uint8Array(MEM_SIZE);
-    this.mem.set(rom, ROM_BASE);
+    this.flash = new Firmware(this.mem, rom);
     this.graphics = new Uint8Array(16384);
     this.cpu = new CPU(this.mem, this);
     this.disk = new Floppy(this.mem);
@@ -14,13 +13,14 @@ class Computer {
     this.reset();
   }
 
-  reset(cold = false, entry = ROM_BASE) {
+  reset(cold = false, entry = ROM_BASE, diskFirst = false) {
     const m = this.mem;
     if (cold) {
       m.fill(0, 0, ROM_BASE);
       this.graphics.fill(0);
     }
     m.fill(0, MMIO_BASE, MMIO_END + 1);
+    this.textWindow = null;
     m[0xC002] = 15;
     m[0xC022] = 1;
     // 16 個の 12bit RGB レジスタ。初期値は従来の VGA 風パレット。
@@ -31,6 +31,9 @@ class Computer {
       m[0xC081 + i * 2] = rgb >> 8;
     });
     this.disk.reset();
+    this.flash.reset(diskFirst);
+    this.nic.blocked = !!(this.flash.options & 4);
+    if (this.nic.blocked) this.nic.enabled = false;
     this.nic.reset();
     this.sound.reset();
     this.keys = [];
@@ -95,7 +98,18 @@ class Computer {
       return;
     }
     if (addr < MMIO_BASE || addr > MMIO_END) { m[addr] = value; return; }
+    if (addr >= 0xC0A0 && addr <= 0xC0A8) return this.flash.write(addr, value);
     switch (addr) {
+      case 0xC004: {
+        m[addr] = value;
+        // モード書き込み時に文字列をラッチ。表示フレームと独立して行数を読み出せる。
+        this.textWindow = (value & 9) === 8 ? utf8Layout(m) : null;
+        const max = this.textWindow?.maxScroll ?? 0;
+        m[0xC00A] = max & 255;
+        m[0xC00B] = max >> 8;
+        break;
+      }
+      case 0xC00A: case 0xC00B: break;
       case 0xC005: m[addr] = value & 3; break;
       case 0xC010: this.nic.command(value); break;
       case 0xC022:
@@ -114,7 +128,9 @@ class Computer {
         break;
       case 0xC050: this.disk.command(value); break;
       case 0xC058: m[addr] = 0; break;
-      case 0xC011: case 0xC017: case 0xC020: case 0xC021: case 0xC023:
+      case 0xC011: case 0xC017: case 0xC01A: case 0xC01B: case 0xC01C: case 0xC01D:
+      case 0xC079: case 0xC07A: case 0xC07B: case 0xC07C: case 0xC07D:
+      case 0xC020: case 0xC021: case 0xC023:
       case 0xC024: case 0xC033: case 0xC034: case 0xC051: case 0xC056: case 0xC057:
         break; // read-only
       default: m[addr] = value;
@@ -145,6 +161,7 @@ class Computer {
       m[0xC040] |= IRQ.VIDEO;
     }
     if (this.disk.busy || this.disk.motor) this.disk.tick(us);
+    if (this.flash.job) this.flash.tick(us);
     this.sound.tick(us);
   }
 

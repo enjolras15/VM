@@ -49,6 +49,35 @@ const GLYPHS = Array.from({ length: 256 }, (_, code) => {
   return bytes;
 });
 
+// UTF-8 窓の折り返し位置は VM のスクロール上限と画面描画で共有する。
+function glyphWidth(glyph) {
+  const code = glyph.codePointAt(0);
+  return code < 128 || (code >= 0xFF61 && code <= 0xFF9F) ? 8 : 16;
+}
+
+function utf8Layout(m) {
+  const first = m[0xC006], rows = Math.max(0, Math.min(m[0xC007], 25 - first));
+  const start = wordAt(m, 0xC00C);
+  const margin = Math.min(39, m[0xC00F]) * 8;
+  const lines = [];
+  if (rows && canTransfer(start, 8192)) {
+    const block = m.subarray(start, start + 8192);
+    const end = block.indexOf(0);
+    const text = new TextDecoder().decode(end < 0 ? block : block.subarray(0, end));
+    let x = 0, line = "";
+    for (const glyph of text.replace(/\r\n?/g, "\n")) {
+      if (glyph === "\n") { lines.push(line); line = ""; x = 0; continue; }
+      if (glyph.codePointAt(0) < 32) continue;
+      const width = glyphWidth(glyph);
+      if (x + width > 640 - 2 * margin) { lines.push(line); x = 0; line = ""; }
+      line += glyph;
+      x += width;
+    }
+    lines.push(line);
+  }
+  return { first, rows, lines, margin, ink: m[0xC00E] & 15, maxScroll: Math.max(0, lines.length - rows) };
+}
+
 class VideoChip {
   constructor(canvas, machine) {
     this.vm = machine;
@@ -74,7 +103,11 @@ class VideoChip {
     const bg = m[0xC003] & 15;
     const cursor = !(mode & 2) && m[0xC000] < 80 && m[0xC001] < 25 &&
       Math.floor(this.vm.time / 500000) % 2 === 0 ? (m[0xC000] + m[0xC001] * 80) * 2 : -1;
-    let redraw = this.lastMode !== mode || this.lastBg !== bg;
+    const scroll = wordAt(m, 0xC008);
+    let redraw = this.lastMode !== mode || this.lastBg !== bg ||
+      this.lastWindow !== this.vm.textWindow || this.lastScroll !== scroll;
+    this.lastWindow = this.vm.textWindow;
+    this.lastScroll = scroll;
     this.lastMode = mode;
     this.lastBg = bg;
     for (let i = 0; i < 16; i++) {
@@ -111,7 +144,35 @@ class VideoChip {
       this.lastCursor = cursor;
       redraw = changed;
     }
-    if (redraw) this.ctx.putImageData(this.frame, 0, 0);
+    if (redraw) {
+      this.ctx.putImageData(this.frame, 0, 0);
+      if ((mode & 9) === 8 && this.vm.textWindow) this.utf8Window(bg);
+    }
+  }
+
+  // 選択した行だけを連続した UTF-8 テキストとして扱う。文字 ROM と同じ 8×16 の桁に配置。
+  utf8Window(bg) {
+    const m = this.vm.mem;
+    const { first, rows, lines, maxScroll, margin, ink: color } = this.vm.textWindow;
+    if (rows <= 0) return;
+    const top = Math.min(wordAt(m, 0xC008), maxScroll);
+    const ink = i => "#" + hex(wordAt(m, 0xC080 + i * 2) & 4095, 3);
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.fillStyle = ink(bg);
+    ctx.fillRect(0, first * 16, 640, rows * 16);
+    ctx.fillStyle = ink(color);
+    ctx.textBaseline = "middle";
+    ctx.font = '14px Consolas, "Yu Gothic UI", Meiryo, monospace';
+    for (let y = 0; y < rows && top + y < lines.length; y++) {
+      let x = margin;
+      for (const glyph of lines[top + y]) {
+        const width = glyphWidth(glyph);
+        ctx.fillText(glyph, x, (first + y) * 16 + 8, width);
+        x += width;
+      }
+    }
+    ctx.restore();
   }
 
   bitmap() {

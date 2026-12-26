@@ -16,6 +16,8 @@ let joystickKeys = 0, padButtons = 0;
 let inputQueue = [];
 const get = addr => vm.peek(addr & 65535);
 const extras = document.querySelector(".extras");
+const firmwareStore = new FirmwareStore(vm.flash);
+const panels = setupPanels(firmwareStore);
 
 function log(text) {
   const el = $("log");
@@ -73,12 +75,13 @@ function updateControls() {
   for (const id of ["btn-run", "btn-boot", "btn-debug", "export-boot"])
     $(id).disabled = !ready || !!selected?.system;
   $("btn-power").disabled = $("btn-cycle").disabled = !ready;
+  panels.sync();
   updateDrive();
 }
 
 function inspect(follow = false) {
   const m = vm.mem;
-  $("mode").textContent = (m[0xC004] & 1) ? "160 × 200" : "80 × 25";
+  $("mode").textContent = (m[0xC004] & 1) ? "160 × 200" : (m[0xC004] & 8) ? "80 × 25 · UTF-8" : "80 × 25";
   $("power-label").textContent = stateName();
   $("metrics").textContent = cpu.instructions.toLocaleString() + " 命令  /  " +
     cpu.cycles.toLocaleString() + " clocks" + effectiveMHz;
@@ -175,14 +178,17 @@ function begin(on, stop = false) {
   updateControls();
 }
 
-function boot(cold = true, on = true) {
+function boot(cold = true, on = true, diskFirst = false) {
   loaded = null;
-  vm.reset(cold);
+  vm.flash.protected = true;
+  if (!on) vm.nic.enabled = false;
+  vm.reset(cold, ROM_BASE, diskFirst);
   begin(on);
   if (!on) notice("電源を切りました");
   else if (!cold) notice("RAM を保持して BIOS から再起動しました");
   else {
-    log("電源投入   PC $E000   /   BIOS 1.00");
+    log("電源投入   PC $E000   /   BIOS " + (vm.flash.bank ? "B" : "A") +
+      (vm.flash.isStock(vm.flash.bank) ? " 1.10" : " カスタム"));
     $("notice").classList.remove("error");
     $("notice").textContent = "Ctrl + Enter で実行。行番号を押すと指定した命令の手前で停止します";
   }
@@ -196,6 +202,7 @@ function build() {
 
 function startProgram(mode, stop = false) {
   const p = build();
+  if (p.start === ROM_BASE) throw new Error("BIOS は F2 の「書き換え」から適用できます");
   vm.load(p, mode);
   loaded = { id: selected.id, text: selected.text, name: selected.name };
   if (mode !== "patch") begin(true, stop);
@@ -218,7 +225,7 @@ function pauseOrResume() {
 function fail(error) {
   fault = true;
   paused = false;
-  notice("実行エラー   " + error.message, true);
+  notice("実行エラー   " + error.message + (cpu.PC >= ROM_BASE ? "。F2 で BIOS を復旧できます" : ""), true);
   inspect(true);
   updateControls();
 }
@@ -254,7 +261,7 @@ action("btn-run", () => startProgram("warm"));
 action("btn-patch", () => startProgram("patch"));
 action("btn-debug", () => startProgram("cold", true));
 action("btn-power", () => boot(true, !power));
-action("btn-cycle", () => boot());
+action("btn-cycle", () => boot(true, true, true));
 action("btn-reset", () => boot(false));
 action("btn-stop", pauseOrResume);
 action("btn-step", singleStep);
@@ -277,19 +284,22 @@ $("asm-file").onchange = async e => {
   } catch (error) { notice(error.message, true); }
 };
 action("export-asm", () => download(selected.name, selected.text));
-action("export-bin", () => download(selected.name.replace(/\.asm$/, ".bin"),
-  selected.system === "bios" ? makeROM() : build().bytes));
+action("export-bin", () => {
+  const p = build();
+  download(selected.name.replace(/\.asm$/, ".bin"), p.start === ROM_BASE ? romImage(p) : p.bytes);
+});
 action("export-boot", () => download(selected.name.replace(/\.asm$/, ".img"), bootDisk(build())));
 $("clock").onchange = e => { vm.mhz = Number(e.target.value); };
-$("nic").onchange = e => {
-  vm.nic.enabled = e.target.checked;
-  if (!vm.nic.enabled) vm.nic.reset();
-  notice(vm.nic.enabled ? "NIC オン。プログラムから HTTP GET が可能です" : "NIC オフ");
-};
 vm.nic.log = log;
 document.addEventListener("click", e => { if (!extras.contains(e.target)) extras.open = false; });
 document.addEventListener("keydown", e => {
-  if (e.isComposing) return;
+  if (e.isComposing || panels.busy()) return;
+  if (e.key === "F2") {
+    e.preventDefault();
+    if (zoomModal.open) zoomModal.close();
+    panels.showSetup();
+    return;
+  }
   if (e.key === "Escape") extras.open = false;
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); $("btn-boot").click(); }
   if (e.key === "F10") { e.preventDefault(); $(e.shiftKey ? "btn-over" : "btn-step").click(); }
@@ -373,7 +383,7 @@ action("download", () => {
 });
 $("protect").onchange = e => vm.disk.mount(vm.disk.image, e.target.checked);
 window.addEventListener("beforeunload", e => {
-  if (library.pending || [...library.items.values()].some(item => item.unsaved) ||
+  if (firmwareStore.pending || firmwareStore.dirty || library.pending || [...library.items.values()].some(item => item.unsaved) ||
       [...sourceTabs.values()].some(tab => tab.dirty)) {
     e.preventDefault();
     e.returnValue = true;
@@ -500,7 +510,7 @@ function playSamples() {
 }
 
 function frame(now) {
-  if (power && !paused && !fault && !changingMedia && !document.hidden) {
+  if (power && !paused && !fault && !changingMedia && !document.hidden && !panels.busy()) {
     try {
       if (!previous) measurement = { time: now, cycles: cpu.cycles };
       const elapsed = previous ? Math.min(100, now - previous) : 0;
@@ -537,12 +547,14 @@ function frame(now) {
 
 document.addEventListener("visibilitychange", () => { previous = 0; });
 async function init() {
-  openSource("hello.asm", DEMOS.hello);
+  const sample = location.hash === "#north" ? "north" : "hello";
+  openSource(sample + ".asm", DEMOS[sample]);
   vm.mhz = Number($("clock").value);
-  await library.open();
+  await Promise.all([library.open(), firmwareStore.open()]);
   await mount(library.system.id);
   ready = true;
   boot();
+  if (firmwareStore.error) log(firmwareStore.error);
   requestAnimationFrame(frame);
 }
 init().catch(error => notice(error.message, true));

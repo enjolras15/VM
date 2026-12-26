@@ -3,10 +3,10 @@
 // Load the same classic scripts, in the same order, as a browser opening index.html.
 const fs = require("node:fs");
 const path = require("node:path");
-const files = ["machine", "assembler", "devices", "computer", "bios", "dos", "basic", "disk", "video", "demos"];
+const files = ["machine", "assembler", "devices", "nic", "firmware", "computer", "bios", "dos", "basic", "disk", "video", "north", "demos"];
 const api = ["CPU", "ISA", "OP", "Computer", "IRQ", "SoundChip", "DISK_SIZE", "STATUS",
-  "hex", "assemble", "assembleProgram", "disassemble", "makeROM", "BIOS_SOURCE", "wordAt",
-  "DOS_SOURCE", "systemDisk", "bootDisk", "SLOT_SIZE", "FILE_BASE", "DEMOS", "VideoChip"];
+  "hex", "assemble", "assembleProgram", "disassemble", "makeROM", "BIOS_SOURCE", "wordAt", "romImage",
+  "DOS_SOURCE", "systemDisk", "bootDisk", "SLOT_SIZE", "FILE_BASE", "DEMOS", "VideoChip", "utf8Layout"];
 const code = files.map(name => fs.readFileSync(path.join(__dirname, "../source", name + ".js"), "utf8"));
 module.exports = new Function(code.join("\n") + "\nreturn {" + api.join(",") + "};")();
 module.exports.files = files;

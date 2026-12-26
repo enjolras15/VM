@@ -124,6 +124,6 @@ test("manual links, opcode table, sample list and script order match shipped fil
   for (const name of Object.keys(DEMOS)) assert.ok(page.includes('value="' + name + '"'));
   const scripts = [...page.matchAll(/<script src="source\/(\w+)\.js"/g)].map(m => m[1]);
   const expected = require("./vm.cjs").files;
-  assert.deepEqual(scripts, [...expected, "storage", "editor", "ui"]);
+  assert.deepEqual(scripts, [...expected, "storage", "editor", "panels", "ui"]);
   for (const name of scripts) assert.ok(html("source/" + name + ".js").length);
 });

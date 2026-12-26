@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VM-8 1.0 ｜ 入門とハードウェア仕様</title>
+<title>VM-8 1.1 ｜ 入門とハードウェア仕様</title>
 <style>
 :root{--bg:#fff;--fg:#1f2328;--mute:#59636e;--bd:#d1d9e0;--code:#f6f8fa;--bq:#f0f6ff;--bqb:#4493f8;--ac:#0969da}
 @media (prefers-color-scheme:dark){:root{--bg:#0d1117;--fg:#e6edf3;--mute:#9198a1;--bd:#3d444d;--code:#161b22;--bq:#10213a;--bqb:#4493f8;--ac:#4493f8}}
@@ -24,6 +24,7 @@ pre{background:var(--code);border:1px solid var(--bd);border-radius:8px;padding:
 pre code{background:none;padding:0;font-size:.85rem;white-space:pre}
 blockquote{margin:1em 0;padding:.4em 1em;background:var(--bq);border-left:4px solid var(--bqb);border-radius:0 6px 6px 0}
 blockquote p{margin:.5em 0}
+p,li{overflow-wrap:anywhere}
 .tw{overflow-x:auto;margin:1em 0}
 table{border-collapse:collapse;width:100%;font-size:.93rem}
 th,td{border:1px solid var(--bd);padding:7px 12px;text-align:left;vertical-align:top}
@@ -45,6 +46,7 @@ td:first-child,td code{white-space:nowrap}
 <li><a href="#1-vm">VM-8 を起動する</a></li>
 <li><a href="#2">ビット、バイト、アドレス</a></li>
 <li><a href="#3">起動と BIOS</a></li>
+<li><a href="#firmware">BIOS 書き換えと復旧</a></li>
 <li><a href="#4">メモリマップ</a></li>
 <li><a href="#5-cpu">CPU と割り込み</a></li>
 <li><a href="#6">全64命令と消費クロック</a></li>
@@ -52,6 +54,7 @@ td:first-child,td code{white-space:nowrap}
 <li><a href="#8">画面、バンクと音源</a></li>
 <li><a href="#9-ui">実行とデバッグ</a></li>
 <li><a href="#10-nichttp">入出力レジスタ</a></li>
+<li><a href="#nic">仮想 NIC と North 接続</a></li>
 <li><a href="#11">実践チュートリアル</a></li>
 <li><a href="#12">サンプル一覧</a></li>
 <li><a href="#13">用語集</a></li>
@@ -60,7 +63,7 @@ td:first-child,td code{white-space:nowrap}
 <li><a href="#basic">VM-8 BASIC</a></li>
 </ol></nav>
 <h2 id="1-vm">1. VM-8 を起動する</h2>
-<p>VM-8 は架空の8bitパソコンです。独自のCPU、8 KiB の ROM、キーボード、画面、音源、フロッピードライブをブラウザ上で動かします。実在するCPUとのバイナリ互換性はありません。このページではハードウェア仕様 1.0 と、付属ディスクの使い方を説明します。</p>
+<p>VM-8 は架空の8bitパソコンです。独自のCPU、8 KiB の ROM 2 枚、キーボード、画面、音源、フロッピードライブ、仮想 NIC をブラウザ上で動かします。実在するCPUとのバイナリ互換性はありません。このページではハードウェア仕様 1.1 と、付属ディスクの使い方を説明します。</p>
 <ol>
 <li><a href="index.html">VMを開く</a>と、BIOS がメモリを検査し、ドライブ A から DOS が立ち上がります。画面を選び <code>A&gt;</code> の後に半角英数で <code>DIR</code> と入力し、Enter を押します。</li>
 <li><code>RUN HELLO.BAS</code> でディスク上の BASIC プログラムを実行します。<code>LIST</code> でソースを確認できます。</li>
@@ -121,8 +124,18 @@ td:first-child,td code{white-space:nowrap}
 <hr />
 <h2 id="3">3. 起動と BIOS</h2>
 <p>リセット時の PC は <code>$E000</code> です。ROM 内のコードが画面と入力を初期化し、汎用 RAM のうち 40 KiB（$0000〜$7FFF と $A000〜$BFFF）に $55 と $AA を順に書いて照合し、元の値に戻します。続いて映像メモリとキーボード・NIC のレジスタを確認します。NIC のテストは通信を行いません。</p>
-<p>BIOS はドライブ A の第0セクタを <code>$CA00</code> に読みます。末尾が <code>55 AA</code> なら $CA00 へジャンプします。ディスクがない場合や署名が違う場合は、挿入してキーを押すと再試行します。システムディスクではブートローダが DOS と BASIC を $1000 に読み込みます。これらはすべて VM の機械語で動きます。</p>
-<h3>BIOS 1.0 呼び出し表</h3>
+<p>標準 BIOS はドライブ A の第0セクタを <code>$CA00</code> に読みます。末尾が <code>55 AA</code> なら $CA00 へジャンプします。ディスクがない場合や署名が違う場合は ROM モニタに入ります。システムディスクではブートローダが DOS と BASIC を $1000 に読み込みます。これらはすべて VM の機械語で動きます。</p>
+<p>モニタで Enter を押すとドライブ A から起動します。R で BIOS の先頭へ戻ります。M、続いて <code>E000</code> のような16進4桁と Enter で指定先から16バイトを読み出せます。メモリバスを実際に読むため、$C020 を含むと入力も消費します。値だけを確認するときはデバッガの「メモリ」を使えます。</p>
+<h3 id="firmware">BIOS 設定、書き換えと復旧</h3>
+<p>「BIOS 設定」または F2 で設定画面を開けます。A はメイン、B は予備で、どちらも個別に書き換えられます。CPU から見えるのは選択した 8 KiB だけです。起動バンク、起動順序、高速起動、NIC の無効化を CMOS に保存できます。高速起動は RAM 検査を省略します。「ディスク起動」は保存済みの順序にかかわらず、標準 BIOS で今回だけドライブ A を優先します。</p>
+<ol>
+<li>手元の作業を保存します。「書き換え」から「現在の .bin を保存」で選択中の BIOS を退避します。仮想ディスクにも大切なデータがあれば .img を保存し、ドライブ側の書き込み保護をオンにします。</li>
+<li>「標準ソースを複製」で編集用のタブを開きます。まずは <code>title</code> の起動メッセージを変えてみてください。<code>ORG $E000</code> を維持し、F2 →「書き換え」で保護を外し、「エディタから書き込む」で上書きを確認します。足りない部分を 0 で埋めて 8 KiB にします。保存した 8192 バイトの .bin も選べます。書き込み後は自動で保護して再起動します。</li>
+<li>VM 内から試す場合は<strong>標準 BIOS のバンク</strong>を選び、「サンプルを開く」から Flash を選択します。F2 の「書き換え」で保護を外し、設定画面を閉じて実行します。ページ 31 全体が消去され、新しい起動メッセージを書き込んで照合します。リセットすると <code>Hello from flash!</code> を確認できます。標準 BIOS は $FF00 の先頭 2 バイトが V8 なら続く最大64文字を表示します。</li>
+<li>起動できなくなったら F2 →「起動設定」で別のバンクに切り替えます。両方起動しない場合も「復旧」から対象を選べます。復旧はそのバンクと CMOS を工場出荷状態に戻し、RAM を消去して再起動します。もう片方のバンクとディスクは保持します。</li>
+</ol>
+<blockquote><p>BIOS はこの VM 専用です。未検証のコードで仮想ディスクを書き換えたり、NIC から外部に通信したりできます。保護を外すと現在のコードは一時停止します。「再開」でそのコードにも書き込みを許可することになります。リセットまたは電源オフで ROM を再び保護します。BIOS と CMOS はディスクとは別の IndexedDB に保存します。保存不可や別タブとの競合が表示されたら、変更した BIOS を .bin で退避してください。</p></blockquote>
+<h3>BIOS 1.1 呼び出し表</h3>
 <p>例として <code>LDI 'V'</code> の次に <code>CALL $E003</code> を実行すると V を表示します。入力以外の A とフラグは必要に応じて呼び出し側で退避してください。X は GETLINE 以外で保持されます。</p>
 <div class="tw"><table>
 <thead><tr><th>アドレス</th><th>機能</th><th>入出力</th></tr></thead>
@@ -148,7 +161,7 @@ td:first-child,td code{white-space:nowrap}
 <tr><td>$A000〜$BFFF</td><td>RAM</td></tr>
 <tr><td>$C000〜$C0FF</td><td>周辺機器の MMIO。未定義の番地は予約</td></tr>
 <tr><td>$C100〜$DFFF</td><td>RAM。$CA00〜$CBFF は起動セクタ、上端からスタックが伸びる</td></tr>
-<tr><td>$E000〜$FFFF</td><td>8 KiB の ROM。CPU の書き込みは無視</td></tr>
+<tr><td>$E000〜$FFFF</td><td>選択中の BIOS 8 KiB。通常の書き込みは無視。変更にはフラッシュ命令を使用</td></tr>
 </tbody>
 </table></div>
 <h2 id="5-cpu">5. CPU と割り込み</h2>
@@ -360,7 +373,8 @@ ch:    DB 'A', 15            ; 65, 15
 </code></pre>
 <ul>
 <li><code>DB</code> が占めるのは<strong>指定したバイト数だけ</strong>（命令のように3バイトではない）</li>
-<li><code>DB</code> で作った領域は<strong>RAM上にあるので書き換え可能</strong> → 変数として使える</li>
+<li>RAM に置いた <code>DB</code> は変数にも使えます。ROM の定数は通常の書き込みから保護されます。</li>
+<li><code>UTF8 '{"text":"こんにちは"}'</code> は1つの文字列を UTF-8 バイト列に変換します。二重引用符でも囲めます。終端は自動では付きません。本文の前後にラベルを付けると、その差がバイト数になります。</li>
 </ul>
 <pre><code>    LDI 42
     STA counter     ; counter 番地に 42 を保存
@@ -499,13 +513,17 @@ counter: DB 0
 <tbody>
 <tr><td>$C000 / $C001</td><td>カーソルの列 0〜79、行 0〜24。範囲外で非表示。0.5 秒ごとに点滅</td></tr>
 <tr><td>$C002 / $C003</td><td>BIOS が次の文字に書く属性 / 画面全体の背景色。既定は 15 / 0</td></tr>
-<tr><td>$C004</td><td>bit 0 は 1 でグラフィック、0 で文字。bit 1 はカーソルを隠す。bit 2 はセル別背景色を使用</td></tr>
+<tr><td>$C004</td><td>bit 0 は 1 でグラフィック、0 で文字。bit 1 はカーソルを隠す。bit 2 はセル別背景色。文字モードで bit 3 を立てて書くと UTF-8 表示窓を更新</td></tr>
 <tr><td>$C005</td><td>下位 2bit がバンク番号 0〜3。表示モードに関係なく切り替え可能</td></tr>
+<tr><td>$C006 / $C007</td><td>UTF-8 窓の開始行（0〜24）と行数。画面外は切り捨て</td></tr>
+<tr><td>$C008 / $C00A</td><td>各 2 バイト。先頭からのスクロール行数 / 最大スクロール行数（読み取り専用）</td></tr>
+<tr><td>$C00C / $C00E / $C00F</td><td>UTF-8 文字列の先頭（2 バイト）、文字色、左右余白の半角桁数。先頭から 8 KiB が DMA 可能な範囲を指定</td></tr>
 <tr><td>$C080〜$C09F</td><td>色番号 i の 12bit RGB は $C080 + 2×i に DW $0RGB の形式。DOS 起動時に配色を変更</td></tr>
 </tbody>
 </table></div>
 
 <p>文字 ROM は ASCII の印字可能文字を収録しています。176〜178 は網点、179 と 196 は罫線、219〜223 はブロックです。その他の未定義の拡張文字は「?」になります。</p>
+<p>UTF-8 窓では $C004 への書き込み時に文字列を先頭から 0 まで、最大 8192 バイト読み込みます。通常の VRAM に重ねた表示で、元の内容は保持します。文字列や余白を変えたら再度 $C004 に書きます。スクロール位置だけはリアルタイムに変更できます。英数は 1 桁、日本語は 2 桁を使い、字体や絵文字はブラウザで使用できるフォントに依存します。</p>
 <h3>8.5 グラフィックと音源</h3>
 <p>160×200、1画素4bitです。座標 (x, y) のバイト位置は <code>80 × y + floor(x / 2)</code>。4096 で割った商を $C005 に書き、余りを $9000 に足した番地を使います。偶数 x が上位、奇数 x が下位です。全16,000 バイトを 640×400 に横4倍・縦2倍で表示します。</p>
 <pre><code>    LDI 1
@@ -539,9 +557,16 @@ counter: DB 0
 <div class="tw"><table>
 <thead><tr><th>番地</th><th>役割</th></tr></thead>
 <tbody>
-<tr><td>$C010 / $C011</td><td>NIC コマンド（0 中断と初期化、1 GET）/ 状態（読み取り専用）</td></tr>
-<tr><td>$C012〜$C014</td><td>URL の先頭アドレス（2 バイト）と長さ。0 終端または指定長まで</td></tr>
+<tr><td>$C010 / $C011</td><td>NIC コマンド（0 中断・初期化、1 互換 GET、2 拡張リクエスト、3 続き）/ 状態（読み取り専用）</td></tr>
+<tr><td>$C012〜$C014</td><td>URL の先頭アドレス（2 バイト）と長さの下位バイト。0 終端または指定長まで。拡張時の上位は $C078</td></tr>
 <tr><td>$C015〜$C017</td><td>受信先アドレス（2 バイト）と実際の受信長（読み取り専用）。末尾の 0 のため計 256 バイトを確保</td></tr>
+<tr><td>$C018 / $C019</td><td>0 GET、1 POST、2 PUT、3 PATCH、4 DELETE、5 HEAD、6 OPTIONS。$C019 は 0 で通常通信、1 で North の鍵を付与</td></tr>
+<tr><td>$C01A〜$C01D</td><td>HTTP ステータス（2 バイト。未受信は 0）、続きフラグ、NIC エラー番号。すべて読み取り専用</td></tr>
+<tr><td>$C01E〜$C01F</td><td>拡張通信のタイムアウト（2 バイト、実時間のミリ秒）。0 は 10 秒。コマンドごとに計測</td></tr>
+<tr><td>$C070 / $C072</td><td>リクエストヘッダー先頭 / バイト数（各 2 バイト）。1 行 1 項目。LF または CRLF で区切る</td></tr>
+<tr><td>$C074 / $C076</td><td>本文先頭 / バイト数（各 2 バイト）。0 バイトなら本文なし。GET と HEAD は本文不可</td></tr>
+<tr><td>$C078 / $C079</td><td>URL 長の上位バイト / 接続状態（読み取り専用）。bit 0 NIC オン、bit 1 鍵あり、bit 2 書き込み許可</td></tr>
+<tr><td>$C07A〜$C07D</td><td>受信済みの合計バイト数（4 バイト、読み取り専用）。終端の 0 を含まない</td></tr>
 <tr><td>$C020 / $C021</td><td>キーを1つ取り出す（空は 0）/ 状態。bit 0 は入力あり、bit 1 はあふれ、bit 2 は Esc あり。最大 32 キー。満杯でも Esc は末尾のキーを置き換える</td></tr>
 <tr><td>$C022</td><td>bit 0 で受付許可、bit 1 を書くとキューとあふれを消去。初期値 1</td></tr>
 <tr><td>$C023</td><td>ジョイスティック。bit 0 から順に上・下・左・右・A・B。矢印と Space / Shift、ゲームパッドにも対応</td></tr>
@@ -556,11 +581,34 @@ counter: DB 0
 <tr><td>$C056</td><td>bit 0 は挿入済み、bit 1 は書き込み保護</td></tr>
 <tr><td>$C057</td><td>0 成功、1 未挿入、2 範囲外、3 DMA 不可、4 保護、5 不正コマンド</td></tr>
 <tr><td>$C058</td><td>メディア交換や保護切り替えで 1。書き込みで 0 に戻る</td></tr>
+<tr><td>$C0A0 / $C0A1</td><td>フラッシュ命令（0 中止、1 消去、2 書き込み、3 照合）/ 状態（0 待機、1 完了、2 エラー、3 処理中）</td></tr>
+<tr><td>$C0A2 / $C0A3</td><td>bit 0 保護中、bit 1 バンク B / エラー番号。1 保護、2 解除忘れ、3 ページ外、4 DMA 不可、5 要消去、6 不一致、7 命令不正</td></tr>
+<tr><td>$C0A4〜$C0A6</td><td>書き込み・照合元の DMA アドレス（2 バイト）とページ番号（0〜31）。各ページ 256 バイト</td></tr>
+<tr><td>$C0A7 / $C0A8</td><td>解除レジスタ / 起動設定（読み取り専用）。bit 0 ROM 優先、bit 1 高速 POST、bit 2 NIC 無効</td></tr>
 </tbody>
 </table></div>
 
 <p>DMA とエディタの直接ロードに使えるのは $0000〜$8FFF、$A000〜$BFFF、$C100〜$DFFF のいずれかに収まる連続領域です。ディスクの転送時間は 22 ms にトラック移動1本あたり 3 ms を加えます。モーターは 2 秒間転送がないと停止し、再始動時に 150 ms が加わります。</p>
-<p>NIC は拡張機器です。初期状態はオフです。信頼できるコードを実行するときだけオンにしてください。GET はブラウザの fetch を使い、HTTP(S) のみ、認証情報を省略し、リダイレクト不可、10 秒で中断します。CORS 等のブラウザ制約を受けます。最大 255 バイトを生バイトのまま格納し、0 を付けます。旧版の通信待ちループは状態 3 を判定するよう変更してください。</p>
+<h3>フラッシュの操作</h3>
+<p>通常の STA では ROM の内容は変わりません。保護を外し、消去・書き込みの各命令の前に $C0A7 に <code>$55</code>、<code>$AA</code> の順で書き込みます。消去は 18 ms で対象ページを全ビット 1 にし、書き込みは 3 ms で 1 を 0 に変えます。0 を 1 に戻すには消去が必要です。照合は保護中でも可能で 0.5 ms かかります。処理中は $C0A1 が 3 です。完了前のリセットでは進行中の命令を取り消します。すでに完了した消去は戻りません。実行中の命令が消えないよう、書き換えプログラムは RAM に置きます。</p>
+<h3 id="nic">仮想 NIC と North 接続</h3>
+<ol>
+<li><a href="index.html#north">North サンプルを開き</a>、「North 接続」で読み取り専用 API キーまたは <code>posts.read</code> 権限の OAuth アクセストークンを入力します。North のログインパスワードを使う必要はありません。</li>
+<li>「ホームの取得のみ」を選び「設定してサンプルを開く」を押すと NIC がオンになり、実行中のコードは一時停止します。この時点では鍵の有効性をサーバーに問い合わせません。</li>
+<li>「実行」で <code>GET /2/timelines/home</code> を送信します。VM のコードが <code>data.items</code> から投稿者と本文を取り出します。Enter または N で次の投稿へ、上下でスクロール、R で先頭を再取得、Esc で終了します。続きがあるときは次ページの確認画面で Enter を押します。画像・動画は取得しません。</li>
+<li>終了したら NIC をオフにします。接続画面の「鍵を破棄」では通常の HTTP 通信を有効にしたまま North の鍵だけを破棄できます。</li>
+</ol>
+<blockquote><p>鍵はブラウザ側でタブを開いている間だけ保持します。<strong>ソースや URL に実際の鍵を書かないでください。</strong> ホストが鍵を付与するのは HTTPS の <code>api.north.rip</code> のみです。初期設定はホームの GET だけです。読み取りを広げると /2/ 配下の GET と HEAD、書き込みを許可すると投稿や削除を含む操作も可能になります。サーバー側の権限も必要です。VM のコードは受信したデータを読み、別のサーバーに送信できます。信頼できるプログラムにだけ権限を与えてください。</p></blockquote>
+<p>HTTP 401 は鍵や有効期限、403 は許可範囲、429 は呼び出し頻度を確認します。接続設定の表示は鍵を保持していることを示すだけです。鍵を破棄しても North 側の発行済みキーは失効しません。</p>
+<h3>自作プログラムから HTTP(S) を使う</h3>
+<p>NIC は初期状態でオフです。URL と受信先を設定後、$C010 に 1 を書くと互換 GET が動きます。10 秒でタイムアウトし、成功時に先頭 255 バイトまでを返します。ヘッダー・本文の指定や分割読み取りには 2 を使います。ブラウザの Cookie は送信せず、リダイレクトは拒否します。通信先で CORS の許可が必要な場合があります。指定できるヘッダーはブラウザの制約を受けます。<a href="https://developer.mozilla.org/en-US/docs/Glossary/Forbidden_request_header" rel="noreferrer">MDN のヘッダー一覧</a>も参照してください。</p>
+<ol>
+<li>送信前に URL、受信先、メソッド、ヘッダー、本文を設定します。ヘッダーは <code>Content-Type: application/json</code> のような形式です。$C019 が 1 のときは Authorization を直接指定できません。</li>
+<li>$C010 に 2 を書きます。$C011 が 3 の間は通信中です。終了時は成功・失敗どちらも $C040 の bit 3 が立ちます。$C040 に 8 を書いて解除します。通信中は 0 以外のコマンドを無視します。</li>
+<li>状態 1 は拡張 HTTP の応答が届いたことを表します。401 や 429 でも本文を読めます。<code>LDX_M $C01A</code> で HTTP ステータスを読み、$C017 のバイト数だけ受信先から取り出します。バイナリには途中の 0 も含まれます。</li>
+<li>$C01C が 1 なら $C010 に 3 を書いて続きを読みます。入力待ちを挟んでも通信待ち時間には含めません。最後に 0 バイトの完了が返る場合があります。マルチバイト文字が境界をまたぐため、1 回の受信で文字が完結するとは限りません。途中でやめるときは $C010 に 0 を書きます。</li>
+</ol>
+<p>状態 2 の場合は $C01D を確認します。1 は NIC オフ、2 は命令やメソッド不正、3 は DMA 範囲外、4 は URL 不正、5 はヘッダーや本文の不正、6 は鍵なし、7 は許可範囲外、8 はタイムアウト、9 は通信失敗、10 は続きなし、11 は互換 GET の HTTP エラー、12 は接続設定変更による中断です。</p>
 <h2 id="11">11. 実践チュートリアル</h2>
 <h3 id="11_1">例1：1文字を表示する</h3>
 <pre><code>    LDI 65           ; 'A'
@@ -639,6 +687,9 @@ msg:
 <tr><td>Stick</td><td>矢印キーでブロックを移動、Space で色を変更</td></tr>
 <tr><td>Disk</td><td>ドライブ A から最初のセクタを読み、ブート署名を確認</td></tr>
 <tr><td>NIC</td><td>URL を自分の HTTP サーバーに合わせ、NIC をオンにして実行</td></tr>
+<tr><td>JSON</td><td>手元の http://127.0.0.1:8000/echo に日本語 JSON を POST。エコーサーバーを用意するか URL を差し替える</td></tr>
+<tr><td>North</td><td>読み取りキーでホームを取得。分割受信、JSON 解析、UTF-8 表示、ページ送りの実例</td></tr>
+<tr><td>Flash</td><td>標準 BIOS のページ 31 に起動メッセージを書き込んで照合。保護を外した場合のみ動作</td></tr>
 </tbody>
 </table></div>
 <h2 id="13">13. 用語集</h2>
@@ -738,7 +789,9 @@ msg:
 <thead><tr><th>source 内のファイル</th><th>担当</th></tr></thead>
 <tbody>
 <tr><td>machine.js / assembler.js</td><td>命令表、CPU、逆アセンブル、2パスアセンブラ</td></tr>
-<tr><td>computer.js / devices.js</td><td>メモリバス、クロック、IRQ、キー、タイマー、FDC、NIC、音源</td></tr>
+<tr><td>computer.js / devices.js</td><td>メモリバス、クロック、IRQ、キー、タイマー、FDC、音源</td></tr>
+<tr><td>nic.js / north.js</td><td>HTTP(S) 通信と鍵の保持、ホームを読むアセンブリ</td></tr>
+<tr><td>firmware.js / panels.js</td><td>デュアル BIOS、保護スイッチ、フラッシュ、設定画面</td></tr>
 <tr><td>bios.js / dos.js / basic.js</td><td>VM のアセンブリで書かれた BIOS、DOS、BASIC</td></tr>
 <tr><td>disk.js / storage.js</td><td>起動ディスク作成、出荷時のファイル、IndexedDB</td></tr>
 <tr><td>video.js / demos.js</td><td>文字 ROM と映像出力、サンプルコード</td></tr>

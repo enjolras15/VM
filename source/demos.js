@@ -68,6 +68,57 @@ function landscapeData() {
 }
 
 const DEMOS = {
+  north: NORTH_SOURCE,
+  flash: `; BIOS 設定で保護を外してから実行。選択中の最終ページを消去します。
+; 初期 BIOS の $FF00〜$FFFF は起動メッセージ用。リセットで確認。
+    LDA $C0A2
+    ANDI 1
+    JNZ locked
+    LDX page
+    STX $C0A4
+    LDI 31
+    STA $C0A6
+    CALL unlock
+    LDI 1
+    CALL command
+    CALL unlock
+    LDI 2
+    CALL command
+    LDI 3
+    CALL command
+    LDX success
+    JMP done
+unlock:
+    LDI $55
+    STA $C0A7
+    LDI $AA
+    STA $C0A7
+    RET
+command:
+    STA $C0A0
+busy:
+    LDA $C0A1
+    CMPI 3
+    JZ busy
+    CMPI 1
+    JNZ failed
+    RET
+locked:
+    LDX protected
+    JMP done
+failed:
+    LDX error
+done:
+    CALL $E006
+    HLT
+protected: DB "WRITE PROTECTED - CHECK BIOS SETUP (F2)",0
+error:     DB "FLASH ERROR - CHECK $C0A3",0
+success:   DB "PAGE 31 VERIFIED - RESET TO SEE THE NEW BANNER",0
+    ORG $1000
+page:
+    DB "V8","  Hello from flash!",0
+    ORG $10FF
+    DB 0`,
   hello: `; ROM の文字出力とサブルーチン
 ; X に文字列の先頭を指定する
     LDX message
@@ -490,6 +541,77 @@ pos: DW 0
 fg: DB 0
 digits: DB "0123456789ABCDEF"`,
 
+  json: `; 手元の /echo に JSON を POST。NIC をオンにして実行。
+; 受信の先頭 255 バイトを UTF-8 表示。続きの受信例は north.asm。
+    LDX url
+    STX $C012
+    LDI headers-url
+    STA $C014
+    LDX headers
+    STX $C070
+    LDX body-headers
+    STX $C072
+    LDX body
+    STX $C074
+    LDX end-body
+    STX $C076
+    LDX $5000
+    STX $C015
+    LDI 1
+    STA $C018       ; POST
+    LDI 0
+    STA $C019       ; ホストの鍵は使用しない
+    LDI 2
+    STA $C010
+wait:
+    LDA $C011
+    CMPI 3
+    JZ wait
+    CMPI 1
+    JNZ error
+    LDX response
+    CALL $E006
+    LDX_M $C01A
+    LDI 0
+digits:
+    CPX 100
+    JC rest
+    ADX -100
+    INC
+    JMP digits
+rest:
+    CALL $E018
+    CPX 10
+    JNC print
+    LDI '0'
+    CALL $E003
+print:
+    TXA
+    CALL $E018
+    LDX $5000
+    STX $C00C
+    LDI 2
+    STA $C006
+    LDI 22
+    STA $C007
+    LDI 15
+    STA $C00E
+    LDI 10
+    STA $C004
+    HLT
+error:
+    LDX failed
+    CALL $E006
+    LDA $C01D
+    CALL $E018
+    HLT
+response: DB "HTTP ",0
+failed:   DB "NIC ERROR ",0
+url:      DB "http://127.0.0.1:8000/echo"
+headers:  DB "Content-Type: application/json",13,10
+          DB "Accept: application/json"
+body:     UTF8 '{"text":"VM-8からこんにちは"}'
+end:`,
   nic: `; NIC をオンにして実行。URL は自分のサーバーに変更
 ; ブラウザの CORS 制限が適用される
     LDX url

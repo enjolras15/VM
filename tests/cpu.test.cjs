@@ -26,6 +26,18 @@ data: DW data
   }
 });
 
+test("UTF8 uses byte sizes in both passes and keeps JSON and comments separate", () => {
+  const p = assembleProgram(`LDX end-msg
+msg: UTF8 '{"text":"空,;🦊"}' ; POST
+end: UTF8 "北"`);
+  const expected = Buffer.from('{"text":"空,;🦊"}');
+  assert.equal(p.labels.get("end") - p.labels.get("msg"), expected.length);
+  assert.equal(p.bytes[1], expected.length);
+  assert.deepEqual(Buffer.from(p.bytes.slice(3)), Buffer.concat([expected, Buffer.from("北")]));
+  assert.throws(() => assemble("UTF8 65"), /UTF8/);
+  assert.throws(() => assemble("ORG $FFFE\nUTF8 '空'"), /アドレス/);
+});
+
 test("every opcode assembles, disassembles and advances the clock", () => {
   for (const ins of ISA) {
     const src = ins.name + (ins.operand ? " 0" : "");
