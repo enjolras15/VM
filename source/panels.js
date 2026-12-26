@@ -9,7 +9,8 @@ function setupPanels(firmwareStore) {
   const key = $("north-key");
   const scopes = { home: "ホームのみ", read: "読み取り", write: "読み書き" };
   const bankName = n => n ? "B" : "A";
-  const busy = () => bios.open || net.open;
+  const dialogs = [bios, net, $("rename-panel"), $("delete-panel")];
+  const busy = () => dialogs.some(panel => panel.open);
 
   function sync() {
     $("setup").disabled = $("connection").disabled = !ready;
@@ -38,7 +39,7 @@ function setupPanels(firmwareStore) {
       firmwareStore.revision ? "BIOS と CMOS はブラウザに保存済み" : "設定と書き換えた BIOS はこのブラウザに保存されます");
   }
 
-  for (const panel of [bios, net]) {
+  for (const panel of dialogs) {
     panel.querySelector(".dismiss").onclick = () => panel.close();
     panel.addEventListener("close", () => {
       key.value = "";
