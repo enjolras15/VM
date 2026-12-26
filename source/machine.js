@@ -1,173 +1,221 @@
-// =========================================================
-// ユーティリティ
-// =========================================================
-const hex = (n, width = 4) => n.toString(16).padStart(width, "0");
+"use strict";
 
-// =========================================================
-// メモリマップ
-// =========================================================
-const MEM_SIZE  = 0x10000;            // 64 KB
+// VM-8 の命令は opcode, low, high の順。ISA はアセンブラと逆アセンブラも参照する。
+// 1 バス転送 = 1 クロック。条件分岐は成立時のみ PC 更新に +1。
+const hex = (number, width = 4) => number.toString(16).toUpperCase().padStart(width, "0");
+const MEM_SIZE = 0x10000;
+const ROM_BASE = 0xE000;
+const MMIO_BASE = 0xC000;
+const MMIO_END = 0xC0FF;
 const VRAM_BASE = 0x8000;
-const VRAM_COLS = 80;
-const VRAM_ROWS = 25;
-const VRAM_SIZE = VRAM_COLS * VRAM_ROWS * 2;   // 4000 バイト（文字 + 属性）
+const VRAM_COLS = 80, VRAM_ROWS = 25;
+const VRAM_SIZE = VRAM_COLS * VRAM_ROWS * 2;
+const INSTRUCTION_SIZE = 3;
+const ISA = [
+  // 旧バイナリの $00..$12 は変更しない
+  ["NOP", "", 3], ["HLT", "", 3], ["LDI", "byte", 3], ["LDX", "word", 3],
+  ["LDA", "addr", 4], ["STA", "addr", 4], ["LDA_X", "addr", 5], ["STA_X", "addr", 5],
+  ["ADD", "addr", 4], ["SUB", "addr", 4], ["CMP", "addr", 4],
+  ["INC", "", 3], ["DEC", "", 3], ["INX", "", 3], ["DEX", "", 3],
+  ["CPX", "word", 3], ["JMP", "addr", 3], ["JZ", "branch", 3], ["JNZ", "branch", 3],
+  ["AND", "addr", 4], ["OR", "addr", 4], ["XOR", "addr", 4], ["NOT", "", 3],
+  ["SHL", "", 3], ["SHR", "", 3], ["ROL", "", 3], ["ROR", "", 3],
+  ["ADC", "addr", 4], ["SBC", "addr", 4],
+  ["JC", "branch", 3], ["JNC", "branch", 3], ["JN", "branch", 3],
+  ["JP", "branch", 3], ["JV", "branch", 3], ["JNV", "branch", 3],
+  ["PUSH", "", 4], ["POP", "", 4], ["CALL", "addr", 6], ["RET", "", 6],
+  ["INT", "", 8], ["IRET", "", 7], ["CLI", "", 3], ["SEI", "", 3],
+  ["TAX", "", 3], ["TXA", "", 3], ["WAI", "", 3],
+  ["ADDI", "byte", 3], ["SUBI", "byte", 3], ["CMPI", "byte", 3],
+  ["ANDI", "byte", 3], ["ORI", "byte", 3], ["XORI", "byte", 3],
+  ["LDX_M", "addr", 5], ["STX", "addr", 5], ["ADX", "word", 4],
+  ["PUSHX", "", 5], ["POPX", "", 5], ["TXH", "", 3], ["LDS", "word", 3],
+  ["CMP_X", "addr", 5], ["JMP_X", "addr", 4], ["CPX_M", "addr", 5],
+  ["PUSHF", "", 4], ["POPF", "", 4],
+].map(([name, operand, cycles], opcode) => ({ name, operand, cycles, opcode }));
+const OP = Object.freeze(Object.fromEntries(ISA.map(ins => [ins.name, ins.opcode])));
 
-const MMIO_BASE     = 0xC000;
-const MMIO_END      = 0xC0FF;
-const MMIO_CURSOR_X = 0xC000;
-const MMIO_CURSOR_Y = 0xC001;
-const MMIO_BG       = 0xC003;
-
-// リセット時の PC（Z80/8080 方式の固定 0x0000。6502 の間接ベクタではない）
-const RESET_VECTOR = 0x0000;
-
-// =========================================================
-// 仮想NIC MMIO レジスタ
-// ---------------------------------------------------------
-// 専用命令ではなく MMIO で制御する。CPU は通常の STA / LDA で叩く。
-// =========================================================
-const MMIO_NIC_CMD       = 0xC010;  // コマンド（0=reset, 1=HTTP GET）
-const MMIO_NIC_STATUS    = 0xC011;  // ステータス
-const MMIO_NIC_TX_ADDR   = 0xC012;  // 送信データアドレス（下位）
-const MMIO_NIC_TX_ADDR_H = 0xC013;  // 送信データアドレス（上位）
-const MMIO_NIC_TX_LEN    = 0xC014;  // 送信データ長
-const MMIO_NIC_RX_ADDR   = 0xC015;  // 受信バッファアドレス（下位）
-const MMIO_NIC_RX_ADDR_H = 0xC016;  // 受信バッファアドレス（上位）
-const MMIO_NIC_RX_LEN    = 0xC017;  // 受信データ長（NICが書き込む）
-
-const NIC_CMD_RESET    = 0;
-const NIC_CMD_GET      = 1;
-const NIC_STATUS_IDLE  = 0;   // reset 後 / busy と同値（0=busy）
-const NIC_STATUS_BUSY  = 0;
-const NIC_STATUS_DONE  = 1;
-const NIC_STATUS_ERROR = 2;
-const NIC_MAX_RX       = 255;
-
-// =========================================================
-// パレット（VGA 16 色相当）
-// =========================================================
-const PALETTE = [
-  "#000000", "#0000AA", "#00AA00", "#00AAAA",
-  "#AA0000", "#AA00AA", "#AA5500", "#AAAAAA",
-  "#555555", "#5555FF", "#55FF55", "#55FFFF",
-  "#FF5555", "#FF55FF", "#FFFF55", "#FFFFFF",
-];
-
-// =========================================================
-// オペコード
-// =========================================================
-const OP = {
-  NOP:   0x00,
-  HLT:   0x01,
-  LDI:   0x02,
-  LDX:   0x03,
-  LDA:   0x04,
-  STA:   0x05,
-  LDA_X: 0x06,
-  STA_X: 0x07,
-  ADD:   0x08,
-  SUB:   0x09,
-  CMP:   0x0A,
-  INC:   0x0B,
-  DEC:   0x0C,
-  INX:   0x0D,
-  DEX:   0x0E,
-  CPX:   0x0F,
-  JMP:   0x10,
-  JZ:    0x11,
-  JNZ:   0x12,
-};
-
-// =========================================================
-// CPU
-// =========================================================
 class CPU {
-  constructor(memory) {
+  // 生の RAM だけでも CPU 単体で実験できる。VM の場合はバス経由。
+  constructor(memory, bus = null) {
     this.mem = memory;
-    this.mmioWriteHook = null;
+    this.bus = bus;
     this.reset();
   }
 
-  reset() {
-    this.A = 0;               // 8bit アキュムレータ
-    this.X = 0;               // 16bit インデックス
-    this.PC = RESET_VECTOR;   // 16bit プログラムカウンタ
-    this.Z = false;           // ゼロ
-    this.C = false;           // キャリー / ボロー
-    this.N = false;           // ネガティブ
-    this.V = false;           // オーバーフロー（未実装）
-    this.halted = false;
+  reset(entry = this.bus ? ROM_BASE : 0) {
+    this.A = this.X = 0;
+    this.SP = ROM_BASE;
+    this.PC = entry & 0xFFFF;
+    this.Z = this.C = this.N = this.V = false;
+    this.I = true; // 1 = 割り込み禁止
+    this.halted = this.waiting = false;
+    this.cycles = this.instructions = this.interrupts = 0;
   }
 
-  rd8(a)  { return this.mem[a & 0xFFFF]; }
-  rd16(a) { return this.rd8(a) | (this.rd8(a + 1) << 8); }
-
-  wr8(a, v) {
-    const addr = a & 0xFFFF;
-    this.mem[addr] = v & 0xFF;
-    // MMIO 領域への書き込みならデバイス側へ通知
-    if (this.mmioWriteHook && addr >= MMIO_BASE && addr <= MMIO_END) {
-      this.mmioWriteHook(addr, v & 0xFF);
-    }
+  rd8(addr) {
+    addr &= 0xFFFF;
+    return this.bus ? this.bus.read(addr) : this.mem[addr];
+  }
+  rd16(addr) { return this.rd8(addr) | (this.rd8(addr + 1) << 8); }
+  wr8(addr, value) {
+    addr &= 0xFFFF;
+    if (this.bus) this.bus.write(addr, value & 255);
+    else this.mem[addr] = value;
   }
 
-  setA(v) { this.A = v & 0xFF;   this.Z = this.A === 0; }
-  setX(v) { this.X = v & 0xFFFF; this.Z = this.X === 0; }
-
-  // ADD / SUB の結果反映（result は 8bit を超える/負になりうる生の値）
-  calc(result) {
-    this.A = result & 0xFF;
-    this.C = result > 0xFF || result < 0;   // キャリー or ボロー
-    this.N = (this.A & 0x80) !== 0;
-    this.Z = this.A === 0;
+  push(v) { this.SP = (this.SP - 1) & 65535; this.wr8(this.SP, v); }
+  pop() { const v = this.rd8(this.SP); this.SP = (this.SP + 1) & 65535; return v; }
+  push16(v) { this.push(v >> 8); this.push(v); }
+  pop16() { return this.pop() | (this.pop() << 8); }
+  get flags() { return +this.Z | (this.C << 1) | (this.N << 2) | (this.V << 3) | (this.I << 4); }
+  set flags(f) {
+    this.Z = !!(f & 1);
+    this.C = !!(f & 2);
+    this.N = !!(f & 4);
+    this.V = !!(f & 8);
+    this.I = !!(f & 16);
   }
 
+  interrupt(vector) {
+    this.push16(this.PC);
+    this.push(this.flags);
+    this.I = true;
+    this.waiting = false;
+    this.PC = this.rd16(vector);
+    this.interrupts++;
+  }
+
+  setA(v) { this.A = v & 255; this.Z = !this.A; this.N = this.A >= 128; }
+  setX(v) { this.X = v & 65535; this.Z = !this.X; this.N = this.X >= 32768; }
+
+  // 減算の C は borrow（負なら 1）。V は符号付きの範囲を越えたときに立てる。
+  alu(v, subtract = false, carry = 0, compare = false) {
+    const a = this.A;
+    const r = subtract ? a - v - carry : a + v + carry;
+    this.C = r < 0 || r > 255;
+    this.V = !!((subtract ? a ^ v : ~(a ^ v)) & (a ^ r) & 128);
+    this.setA(r);
+    if (compare) this.A = a;
+  }
+  compareX(v) {
+    const r = this.X - v;
+    this.C = r < 0;
+    this.V = !!((this.X ^ v) & (this.X ^ r) & 32768);
+    this.Z = r === 0;
+    this.N = !!(r & 32768);
+  }
+
+  // 戻り値は消費クロック。IRQ は命令境界で受理し、命令数に含めない。
   step() {
-    if (this.halted) return false;
-
-    // fetch
-    const pc      = this.PC;
-    const op      = this.rd8(pc);
-    const operand = this.rd16(pc + 1);
-    this.PC = (pc + 3) & 0xFFFF;
-
-    // execute
-    switch (op) {
-      case OP.NOP:   break;
-      case OP.HLT:   this.halted = true; break;
-
-      case OP.LDI:   this.setA(operand); break;
-      case OP.LDX:   this.setX(operand); break;
-      case OP.LDA:   this.setA(this.rd8(operand)); break;
-      case OP.STA:   this.wr8(operand, this.A); break;
-      case OP.LDA_X: this.setA(this.rd8(operand + this.X)); break;
-      case OP.STA_X: this.wr8(operand + this.X, this.A); break;
-
-      case OP.ADD:   this.calc(this.A + this.rd8(operand)); break;
-      case OP.SUB:   this.calc(this.A - this.rd8(operand)); break;
-      case OP.CMP:   this.Z = this.A === this.rd8(operand); break;
-
-      case OP.INC:   this.setA(this.A + 1); break;
-      case OP.DEC:   this.setA(this.A - 1); break;
-      case OP.INX:   this.setX(this.X + 1); break;
-      case OP.DEX:   this.setX(this.X - 1); break;
-      case OP.CPX:   this.Z = this.X === (operand & 0xFFFF); break;
-
-      case OP.JMP:   this.PC = operand; break;
-      case OP.JZ:    if (this.Z)  this.PC = operand; break;
-      case OP.JNZ:   if (!this.Z) this.PC = operand; break;
-
-      default:
-        this.PC = pc;   // 不正命令の位置で止める
-        throw new Error(`Unknown opcode 0x${hex(op, 2)} at 0x${hex(pc)}`);
+    if (this.halted) return 0;
+    if (this.mem[0xC040] & this.mem[0xC041]) {
+      // WAI は IRQ 線で復帰する。I はベクタへの分岐だけを抑止する。
+      this.waiting = false;
+      if (!this.I) {
+        this.interrupt(0xC042);
+        this.cycles += 7;
+        return 7;
+      }
     }
+    if (this.waiting) return 0;
 
-    // 次の命令がメモリ末尾に収まらないなら停止
-    if (this.PC > MEM_SIZE - 3) this.halted = true;
-    return true;
+    const pc = this.PC;
+    const op = this.rd8(pc);
+    const ins = ISA[op];
+    if (!ins) throw new Error(`Unknown opcode 0x${hex(op, 2)} at 0x${hex(pc)}`);
+    const v = this.rd16(pc + 1);
+    this.PC = (pc + INSTRUCTION_SIZE) & 65535;
+    let branch = false;
+    switch (op) {
+      case OP.NOP: break;
+      case OP.HLT: this.halted = true; break;
+      case OP.WAI: this.waiting = true; break;
+      case OP.LDI: this.setA(v); break;
+      case OP.LDX: this.setX(v); break;
+      case OP.LDA: this.setA(this.rd8(v)); break;
+      case OP.STA: this.wr8(v, this.A); break;
+      case OP.LDA_X: this.setA(this.rd8(v + this.X)); break;
+      case OP.STA_X: this.wr8(v + this.X, this.A); break;
+      case OP.LDX_M: this.setX(this.rd16(v)); break;
+      case OP.STX: this.wr8(v, this.X); this.wr8(v + 1, this.X >> 8); break;
+      case OP.TAX: this.setX(this.A); break;
+      case OP.TXA: this.setA(this.X); break;
+      case OP.TXH: this.setA(this.X >> 8); break;
+      case OP.LDS: this.SP = v; break;
+
+      case OP.ADD: this.alu(this.rd8(v)); break;
+      case OP.SUB: this.alu(this.rd8(v), true); break;
+      case OP.ADC: this.alu(this.rd8(v), false, +this.C); break;
+      case OP.SBC: this.alu(this.rd8(v), true, +this.C); break;
+      case OP.ADDI: this.alu(v & 255); break;
+      case OP.SUBI: this.alu(v & 255, true); break;
+      case OP.CMP: this.alu(this.rd8(v), true, 0, true); break;
+      case OP.CMPI: this.alu(v & 255, true, 0, true); break;
+      case OP.CMP_X: this.alu(this.rd8(v + this.X), true, 0, true); break;
+      case OP.CPX: this.compareX(v); break;
+      case OP.CPX_M: this.compareX(this.rd16(v)); break;
+      case OP.INC: this.V = this.A === 127; this.setA(this.A + 1); break;
+      case OP.DEC: this.V = this.A === 128; this.setA(this.A - 1); break;
+      case OP.INX: this.V = this.X === 32767; this.setX(this.X + 1); break;
+      case OP.DEX: this.V = this.X === 32768; this.setX(this.X - 1); break;
+      case OP.ADX: {
+        const r = this.X + v;
+        this.C = r > 65535;
+        this.V = !!(~(this.X ^ v) & (this.X ^ r) & 32768);
+        this.setX(r);
+        break;
+      }
+      case OP.AND: this.setA(this.A & this.rd8(v)); break;
+      case OP.OR: this.setA(this.A | this.rd8(v)); break;
+      case OP.XOR: this.setA(this.A ^ this.rd8(v)); break;
+      case OP.ANDI: this.setA(this.A & v); break;
+      case OP.ORI: this.setA(this.A | v); break;
+      case OP.XORI: this.setA(this.A ^ v); break;
+      case OP.NOT: this.setA(~this.A); break;
+      case OP.SHL: case OP.ROL: {
+        const bit = op === OP.ROL && this.C;
+        this.C = this.A >= 128;
+        this.setA((this.A << 1) | bit);
+        break;
+      }
+      case OP.SHR: case OP.ROR: {
+        const bit = op === OP.ROR && this.C;
+        this.C = !!(this.A & 1);
+        this.setA((this.A >> 1) | (bit << 7));
+        break;
+      }
+
+      case OP.JMP: this.PC = v; break;
+      case OP.JMP_X: this.PC = (v + this.X) & 65535; break;
+      case OP.JZ: branch = this.Z; break;
+      case OP.JNZ: branch = !this.Z; break;
+      case OP.JC: branch = this.C; break;
+      case OP.JNC: branch = !this.C; break;
+      case OP.JN: branch = this.N; break;
+      case OP.JP: branch = !this.N; break;
+      case OP.JV: branch = this.V; break;
+      case OP.JNV: branch = !this.V; break;
+      case OP.PUSH: this.push(this.A); break;
+      case OP.POP: this.setA(this.pop()); break;
+      case OP.PUSHX: this.push16(this.X); break;
+      case OP.POPX: this.setX(this.pop16()); break;
+      case OP.PUSHF: this.push(this.flags); break;
+      case OP.POPF: this.flags = this.pop(); break;
+      case OP.CALL: this.push16(this.PC); this.PC = v; break;
+      case OP.RET: this.PC = this.pop16(); break;
+      case OP.INT: this.interrupt(0xC044); break;
+      case OP.IRET: this.flags = this.pop(); this.PC = this.pop16(); break;
+      case OP.CLI: this.I = false; break;
+      case OP.SEI: this.I = true; break;
+    }
+    if (branch) this.PC = v;
+    const cost = ins.cycles + Number(branch);
+    this.cycles += cost;
+    this.instructions++;
+    return cost;
   }
 
-  // 最大 maxSteps 命令実行（halted になったら途中で抜ける）。実行数を返す
   runSlice(maxSteps) {
     let n = 0;
     while (n < maxSteps && this.step()) n++;
@@ -175,141 +223,12 @@ class CPU {
   }
 }
 
-// =========================================================
-// ビデオチップ（VRAM を走査して描く）
-// =========================================================
-const GLYPHS = Array.from({ length: 256 }, (_, i) => String.fromCharCode(i));
-
-class VideoChip {
-  constructor(canvas, memory) {
-    this.canvas = canvas;
-    this.ctx    = canvas.getContext("2d");
-    this.mem    = memory;
-    this.cellW  = 8;
-    this.cellH  = 16;
-
-    // canvas のサイズ変更でコンテキスト状態がリセットされるため、その後に設定する
-    canvas.width  = VRAM_COLS * this.cellW;
-    canvas.height = VRAM_ROWS * this.cellH;
-    this.ctx.font = "13px monospace";
-    this.ctx.textBaseline = "top";
-  }
-
-  clear(color = "#000") {
-    this.ctx.fillStyle = color;
-    this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-  }
-
-  render() {
-    const { ctx, mem, cellW, cellH } = this;
-
-    this.clear(PALETTE[mem[MMIO_BG] & 0x0F]);
-
-    let lastColor = null;   // fillStyle の再設定を減らす
-    for (let row = 0; row < VRAM_ROWS; row++) {
-      for (let col = 0; col < VRAM_COLS; col++) {
-        const offset = VRAM_BASE + (row * VRAM_COLS + col) * 2;
-        const ch = mem[offset];
-        if (ch <= 32) continue;   // 空白・制御文字は描かない
-
-        const color = PALETTE[mem[offset + 1] & 0x0F];
-        if (color !== lastColor) {
-          ctx.fillStyle = color;
-          lastColor = color;
-        }
-        ctx.fillText(GLYPHS[ch], col * cellW, row * cellH);
-      }
-    }
-
-    // ハードウェアカーソル
-    const cx = mem[MMIO_CURSOR_X];
-    const cy = mem[MMIO_CURSOR_Y];
-    if (cx < VRAM_COLS && cy < VRAM_ROWS) {
-      ctx.fillStyle = PALETTE[0x0F];
-      ctx.fillRect(cx * cellW, cy * cellH + cellH - 3, cellW, 2);
-    }
-  }
-}
-
-// =========================================================
-// 仮想NIC（HTTP GET のみ）
-// ---------------------------------------------------------
-// MMIO への書き込みを監視し、CMD=1 で fetch() を発行。
-// 結果は RX_ADDR の指すメモリに書かれ、STATUS が 1(done) / 2(error) になる。
-// CPU は LDA 0xC011 でポーリングして完了を待つ。
-// ---------------------------------------------------------
-// epoch: 新しいコマンドや reset() で加算され、古い通信の結果は破棄される
-// （電源OFF/リセット後にメモリへ書き込まれるのを防ぐ）。
-// =========================================================
-class NIC {
-  constructor(memory) {
-    this.mem   = memory;
-    this.epoch = 0;
-    this.logFn = () => {};
-  }
-
-  setLogger(fn) { this.logFn = fn; }
-
-  // 実行中の通信を無効化する
-  reset() { this.epoch++; }
-
-  // CPU の wr8 から呼ばれる
-  onWrite(addr, value) {
-    if (addr === MMIO_NIC_CMD) this.handleCommand(value);   // 非同期。await しない
-  }
-
-  async handleCommand(cmd) {
-    const mem   = this.mem;
-    const epoch = ++this.epoch;
-
-    if (cmd === NIC_CMD_RESET) {
-      mem[MMIO_NIC_STATUS] = NIC_STATUS_IDLE;
-      this.logFn("[NIC] reset");
-      return;
-    }
-    if (cmd !== NIC_CMD_GET) {
-      mem[MMIO_NIC_STATUS] = NIC_STATUS_ERROR;
-      this.logFn("[NIC] unknown command: " + cmd);
-      return;
-    }
-
-    mem[MMIO_NIC_STATUS] = NIC_STATUS_BUSY;   // await 前に同期で立てる
-    const url = this.readString(
-      mem[MMIO_NIC_TX_ADDR] | (mem[MMIO_NIC_TX_ADDR_H] << 8),
-      mem[MMIO_NIC_TX_LEN]
-    );
-    this.logFn("[NIC] GET " + url);
-
-    try {
-      const resp = await fetch(url);
-      if (!resp.ok) throw new Error("HTTP " + resp.status);
-      const text = await resp.text();
-      if (epoch !== this.epoch) return;   // 取り消された
-
-      const rxAddr = mem[MMIO_NIC_RX_ADDR] | (mem[MMIO_NIC_RX_ADDR_H] << 8);
-      const n = Math.min(text.length, NIC_MAX_RX);
-      for (let i = 0; i < n; i++) {
-        mem[(rxAddr + i) & 0xFFFF] = text.charCodeAt(i) & 0xFF;
-      }
-      mem[(rxAddr + n) & 0xFFFF] = 0;     // ヌル終端
-      mem[MMIO_NIC_RX_LEN] = n;
-      mem[MMIO_NIC_STATUS] = NIC_STATUS_DONE;
-      this.logFn(`[NIC] done: ${n} bytes`);
-    } catch (e) {
-      if (epoch !== this.epoch) return;
-      mem[MMIO_NIC_STATUS] = NIC_STATUS_ERROR;
-      this.logFn("[NIC] error: " + e.message);
-    }
-  }
-
-  // addr から最大 len バイト（ヌルまで）を文字列として読む
-  readString(addr, len) {
-    let s = "";
-    for (let i = 0; i < len; i++) {
-      const c = this.mem[(addr + i) & 0xFFFF];
-      if (c === 0) break;
-      s += String.fromCharCode(c);
-    }
-    return s;
-  }
+function disassemble(peek, addr) {
+  const op = peek(addr);
+  const ins = ISA[op];
+  if (!ins) return "DB $" + hex(op, 2);
+  if (!ins.operand) return ins.name;
+  const lo = peek((addr + 1) & 65535);
+  const hi = peek((addr + 2) & 65535);
+  return ins.name + " $" + (ins.operand === "byte" ? hex(lo, 2) : hex(lo | (hi << 8)));
 }

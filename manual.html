@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ブラウザで動く8bit風CPU/VM 入門教科書</title>
+<title>VM-8 1.1 ｜ 入門とハードウェア仕様</title>
 <style>
 :root{--bg:#fff;--fg:#1f2328;--mute:#59636e;--bd:#d1d9e0;--code:#f6f8fa;--bq:#f0f6ff;--bqb:#4493f8;--ac:#0969da}
 @media (prefers-color-scheme:dark){:root{--bg:#0d1117;--fg:#e6edf3;--mute:#9198a1;--bd:#3d444d;--code:#161b22;--bq:#10213a;--bqb:#4493f8;--ac:#4493f8}}
@@ -24,10 +24,15 @@ pre{background:var(--code);border:1px solid var(--bd);border-radius:8px;padding:
 pre code{background:none;padding:0;font-size:.85rem;white-space:pre}
 blockquote{margin:1em 0;padding:.4em 1em;background:var(--bq);border-left:4px solid var(--bqb);border-radius:0 6px 6px 0}
 blockquote p{margin:.5em 0}
+p,li{overflow-wrap:anywhere}
 .tw{overflow-x:auto;margin:1em 0}
 table{border-collapse:collapse;width:100%;font-size:.93rem}
 th,td{border:1px solid var(--bd);padding:7px 12px;text-align:left;vertical-align:top}
 th{background:var(--code);white-space:nowrap}
+nav ol{columns:2;column-width:290px;padding-left:1.75em}
+nav li{break-inside:avoid}
+body>a{display:block;max-width:860px;margin:1em auto 0;padding:0 20px}
+td:first-child,td code{white-space:nowrap}
 @media (max-width:600px){body{font-size:15px}main{padding:20px 14px 60px}}
 </style>
 </head>
@@ -37,35 +42,34 @@ th{background:var(--code);white-space:nowrap}
 <h1 id="8bitcpuvm">ブラウザで動く8bit風CPU/VM 入門教科書</h1>
 <hr />
 <h2 id="_1">目次</h2>
+<nav><ol>
+<li><a href="#1-vm">VM-8 を起動する</a></li>
+<li><a href="#2">ビット、バイト、アドレス</a></li>
+<li><a href="#3">起動と BIOS</a></li>
+<li><a href="#firmware">BIOS 書き換えと復旧</a></li>
+<li><a href="#4">メモリマップ</a></li>
+<li><a href="#5-cpu">CPU と割り込み</a></li>
+<li><a href="#6">全64命令と消費クロック</a></li>
+<li><a href="#7">アセンブラ</a></li>
+<li><a href="#8">画面、バンクと音源</a></li>
+<li><a href="#9-ui">実行とデバッグ</a></li>
+<li><a href="#10-nichttp">入出力レジスタ</a></li>
+<li><a href="#nic">仮想 NIC と North 接続</a></li>
+<li><a href="#11">実践チュートリアル</a></li>
+<li><a href="#12">サンプル一覧</a></li>
+<li><a href="#13">用語集</a></li>
+<li><a href="#14">ソースコード対応表</a></li>
+<li><a href="#dos">ディスクと VM-8 DOS</a></li>
+<li><a href="#basic">VM-8 BASIC</a></li>
+</ol></nav>
+<h2 id="1-vm">1. VM-8 を起動する</h2>
+<p>VM-8 は架空の8bitパソコンです。独自のCPU、8 KiB の ROM 2 枚、キーボード、画面、音源、フロッピードライブ、仮想 NIC をブラウザ上で動かします。実在するCPUとのバイナリ互換性はありません。このページではハードウェア仕様 1.1 と、付属ディスクの使い方を説明します。</p>
 <ol>
-<li><a href="#1-このvmは何か">このVMは何か</a></li>
-<li><a href="#2-前提知識">前提知識（2進数・16進数・バイト・アドレス）</a></li>
-<li><a href="#3-全体像">全体像（部品の関係）</a></li>
-<li><a href="#4-メモリマップ">メモリマップ</a></li>
-<li><a href="#5-cpu">CPU（レジスタ・フラグ・命令の実行サイクル）</a></li>
-<li><a href="#6-命令リファレンス">命令リファレンス</a></li>
-<li><a href="#7-アセンブラ">アセンブラ（文字のプログラムを数字に変える）</a></li>
-<li><a href="#8-画面">画面（VRAMとパレット）</a></li>
-<li><a href="#9-実行の仕組みとui">実行の仕組みとUI（ボタンの意味）</a></li>
-<li><a href="#10-仮想nichttp通信">仮想NIC（HTTP通信）</a></li>
-<li><a href="#11-実践チュートリアル">実践チュートリアル</a></li>
-<li><a href="#12-デモプログラムの読み解き">デモプログラムの読み解き</a></li>
-<li><a href="#13-用語集">用語集</a></li>
-<li><a href="#14-ソースコード対応表">ソースコード対応表</a></li>
+<li><a href="index.html">VMを開く</a>と、BIOS がメモリを検査し、ドライブ A から DOS が立ち上がります。画面を選び <code>A&gt;</code> の後に半角英数で <code>DIR</code> と入力し、Enter を押します。</li>
+<li><code>RUN HELLO.BAS</code> でディスク上の BASIC プログラムを実行します。<code>LIST</code> でソースを確認できます。</li>
+<li>アセンブリを試すにはエディタの「実行」を押します。画面に <code>Hello, VM-8!</code> が出たら成功です。「ディスク起動」で DOS に戻れます。</li>
 </ol>
-<hr />
-<h2 id="1-vm">1. このVMは何か</h2>
-<p><strong>VM（仮想マシン）</strong> とは「ソフトウェアで作った架空のコンピュータ」です。このVMは次のものを持っています。</p>
-<ul>
-<li>自作の<strong>CPU</strong>（簡単な命令が19個だけ）</li>
-<li>64KBの<strong>メモリ</strong></li>
-<li>80×25文字の<strong>テキスト画面</strong>（16色）</li>
-<li><strong>ネットワークカード</strong>（HTTP GETだけできる）</li>
-<li>自作の<strong>アセンブラ</strong>（人間が読める命令 → CPUが読める数字に変換）</li>
-</ul>
-<p>ブラウザ上で、「アセンブリ言語でプログラムを書く → 変換 → CPUが実行 → 画面に文字が出る」という、1980年代の8bitパソコンのような体験ができます。</p>
-<p>実在CPU（6502やZ80）に<strong>似せてはいますが、互換ではありません</strong>。命令の種類も形式も独自です。</p>
-<hr />
+<blockquote><p>「実行」「ディスク起動」「電源オフ」は RAM を消去します。BASIC の作業内容は <code>SAVE TEST.BAS</code>、アセンブリの編集内容は「…」の「.asm を保存」で残してください。ディスクはブラウザに保存できます。</p></blockquote>
 <h2 id="2">2. 前提知識</h2>
 <h3 id="21">2.1 ビットとバイト</h3>
 <p>コンピュータは0か1しか扱えません。これを<strong>ビット</strong>と呼び、8ビットまとめたものを<strong>1バイト</strong>と呼びます。1バイトは 0〜255 の値を表せます（2の8乗=256通り）。</p>
@@ -116,316 +120,126 @@ th{background:var(--code);white-space:nowrap}
 <h3 id="24-ascii">2.4 ASCIIコード</h3>
 <p>文字は番号で表します。<code>'A'</code> は65、<code>'0'</code> は48、スペースは32。このVMの画面は、メモリに書かれた番号をそのままASCII文字として描画します。</p>
 <h3 id="25">2.5 プログラムもただのデータ</h3>
-<p>CPUが実行する「プログラム」も、メモリ上のバイト列にすぎません。CPUは「メモリの先頭から順番に読んで、書かれた番号に従って動く」だけです。</p>
+<p>CPUが実行する「プログラム」も、メモリ上のバイト列にすぎません。CPUは「PCの示す位置から順番に読んで、書かれた番号に従って動く」だけです。</p>
 <hr />
-<h2 id="3">3. 全体像</h2>
-<pre><code>        ┌────────────────────────── ブラウザ ──────────────────────────┐
-        │                                                               │
-  [エディタ]──アセンブラ──►  バイト列                                    │
-  (assembler.js)             │                                          │
-                             ▼ 0x0000 から配置                          │
-                      ┌─────────────┐   読み書き   ┌───────────────┐    │
-                      │   メモリ     │◄────────────►│     CPU       │    │
-                      │ 64KB (RAM)  │              │ A, X, PC, 旗   │    │
-                      └─┬────┬────┬─┘              └───────────────┘    │
-                        │    │    │  (machine.js: CPU)                   │
-          0x8000〜       │    │    └─ 0xC000〜 MMIO                       │
-          VRAM           │    │        │                                 │
-                        ▼    │        ▼                                 │
-                 ┌──────────┐│   ┌─────────┐                            │
-                 │ビデオチップ││   │ 仮想NIC  │──► fetch() でHTTP通信       │
-                 │ (canvas) ││   └─────────┘                            │
-                 └──────────┘│                                           │
-                  60fpsで描画 └ ui.js が全体を動かす（ボタン・タブ・ログ）  │
-        └───────────────────────────────────────────────────────────────┘
-</code></pre>
-<div class="tw"><table>
-<thead>
-<tr>
-<th>ファイル</th>
-<th>役割</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>assembler.js</code></td>
-<td>アセンブリ言語のテキスト → バイト列</td>
-</tr>
-<tr>
-<td><code>machine.js</code></td>
-<td>CPU、ビデオチップ、NIC、メモリマップ定数、命令コード表</td>
-</tr>
-<tr>
-<td><code>ui.js</code></td>
-<td>タブ、ボタン、実行ループ、電源操作、デモプログラム</td>
-</tr>
-</tbody>
-</table></div>
-<hr />
-<h2 id="4">4. メモリマップ</h2>
-<p>64KB（0x0000〜0xFFFF）を、用途ごとに分けて使っています。</p>
-<div class="tw"><table>
-<thead>
-<tr>
-<th>アドレス範囲</th>
-<th>用途</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>0x0000</code>〜</td>
-<td><strong>プログラムの置き場所</strong>（ここから実行開始）</td>
-</tr>
-<tr>
-<td><code>0x8000</code>〜<code>0x8F9F</code></td>
-<td><strong>VRAM</strong>（画面の内容。4000バイト）</td>
-</tr>
-<tr>
-<td><code>0xC000</code></td>
-<td>カーソルX座標</td>
-</tr>
-<tr>
-<td><code>0xC001</code></td>
-<td>カーソルY座標</td>
-</tr>
-<tr>
-<td><code>0xC002</code></td>
-<td>（デモで書き込まれるが、ビデオチップは<strong>使っていない</strong>）</td>
-</tr>
-<tr>
-<td><code>0xC003</code></td>
-<td><strong>背景色</strong>（0〜15）</td>
-</tr>
-<tr>
-<td><code>0xC010</code>〜<code>0xC017</code></td>
-<td><strong>NIC（ネットワーク）のレジスタ</strong></td>
-</tr>
-</tbody>
-</table></div>
-<p><code>0xC000</code>〜<code>0xC0FF</code> は <strong>MMIO</strong>（メモリマップドI/O）領域です。普通のメモリのように見えて、書き込むと周辺機器（NIC）が反応します（後述）。</p>
-<p>それ以外のメモリは<strong>全部RAM</strong>で、自由に読み書きできます。ROMはありません。つまりプログラム自身も書き換え可能です。</p>
-<hr />
-<h2 id="5-cpu">5. CPU</h2>
-<h3 id="51-cpu">5.1 レジスタ（CPU内部の作業用メモ）</h3>
-<div class="tw"><table>
-<thead>
-<tr>
-<th>名前</th>
-<th>サイズ</th>
-<th>説明</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><strong>A</strong></td>
-<td>8bit (0〜255)</td>
-<td>アキュムレータ。計算や読み書きの中心</td>
-</tr>
-<tr>
-<td><strong>X</strong></td>
-<td>16bit (0〜65535)</td>
-<td>インデックスレジスタ。配列の添字、ループカウンタに使う</td>
-</tr>
-<tr>
-<td><strong>PC</strong></td>
-<td>16bit</td>
-<td>プログラムカウンタ。次に実行する命令のアドレス</td>
-</tr>
-</tbody>
-</table></div>
-<h3 id="52">5.2 フラグ（直前の結果のメモ）</h3>
-<div class="tw"><table>
-<thead>
-<tr>
-<th>フラグ</th>
-<th>意味</th>
-<th>実際の挙動</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><strong>Z</strong></td>
-<td>ゼロ/一致</td>
-<td>結果が0（または比較が一致）なら true。<strong>分岐に使えるのはこれだけ</strong></td>
-</tr>
-<tr>
-<td><strong>C</strong></td>
-<td>キャリー</td>
-<td>ADD/SUB で結果が255を超えると true</td>
-</tr>
-<tr>
-<td><strong>N</strong></td>
-<td>ネガティブ</td>
-<td>SUB で結果が負になると true（ADD等では変わらない）</td>
-</tr>
-<tr>
-<td><strong>V</strong></td>
-<td>オーバーフロー</td>
-<td>定義はあるが<strong>どの命令も変更しない</strong></td>
-</tr>
-</tbody>
-</table></div>
-<p>分岐命令（JZ / JNZ）が見るのは <strong>Z だけ</strong>です。「より大きい／小さい」で分岐する命令はありません。</p>
-<h3 id="53-3">5.3 命令の形式：すべて3バイト固定</h3>
-<p>このCPUの命令は<strong>必ず3バイト</strong>です。</p>
-<pre><code> バイト0     バイト1       バイト2
-┌────────┬────────────┬────────────┐
-│オペコード│ オペランド下位 │ オペランド上位 │
-└────────┴────────────┴────────────┘
-</code></pre>
-<ul>
-<li><strong>オペコード</strong>: 何をするか（命令の種類を表す番号）</li>
-<li><strong>オペランド</strong>: 命令の引数（16bit、下位バイトが先 = <strong>リトルエンディアン</strong>）</li>
-</ul>
-<p>引数が要らない命令（<code>HLT</code>、<code>INC</code>など）も3バイト使います（オペランドは0で埋められます）。</p>
-<p><strong>例</strong>: <code>STA 0x8000</code> は、STAのオペコード <code>0x05</code>、アドレス <code>0x8000</code> を下位→上位の順に並べて：</p>
-<pre><code>05 00 80
-</code></pre>
-<h3 id="54-fetch-execute">5.4 実行サイクル（fetch → execute）</h3>
-<p>CPUは1命令ごとに次を繰り返します（<code>CPU.step()</code>）。</p>
+<h2 id="3">3. 起動と BIOS</h2>
+<p>リセット時の PC は <code>$E000</code> です。ROM 内のコードが画面と入力を初期化し、汎用 RAM のうち 40 KiB（$0000〜$7FFF と $A000〜$BFFF）に $55 と $AA を順に書いて照合し、元の値に戻します。続いて映像メモリとキーボード・NIC のレジスタを確認します。NIC のテストは通信を行いません。</p>
+<p>標準 BIOS はドライブ A の第0セクタを <code>$CA00</code> に読みます。末尾が <code>55 AA</code> なら $CA00 へジャンプします。ディスクがない場合や署名が違う場合は ROM モニタに入ります。システムディスクではブートローダが DOS と BASIC を $1000 に読み込みます。これらはすべて VM の機械語で動きます。</p>
+<p>モニタで Enter を押すとドライブ A から起動します。R で BIOS の先頭へ戻ります。M、続いて <code>E000</code> のような16進4桁と Enter で指定先から16バイトを読み出せます。メモリバスを実際に読むため、$C020 を含むと入力も消費します。値だけを確認するときはデバッガの「メモリ」を使えます。</p>
+<h3 id="firmware">BIOS 設定、書き換えと復旧</h3>
+<p>「BIOS 設定」または F2 で設定画面を開けます。A はメイン、B は予備で、どちらも個別に書き換えられます。CPU から見えるのは選択した 8 KiB だけです。起動バンク、起動順序、高速起動、NIC の無効化を CMOS に保存できます。高速起動は RAM 検査を省略します。「ディスク起動」は保存済みの順序にかかわらず、標準 BIOS で今回だけドライブ A を優先します。</p>
 <ol>
-<li><strong>fetch</strong>: PC番地から3バイト読む（オペコード1バイト＋オペランド2バイト）</li>
-<li><strong>PCを3進める</strong></li>
-<li><strong>execute</strong>: オペコードに応じた処理をする</li>
+<li>手元の作業を保存します。「書き換え」から「現在の .bin を保存」で選択中の BIOS を退避します。仮想ディスクにも大切なデータがあれば .img を保存し、ドライブ側の書き込み保護をオンにします。</li>
+<li>「標準ソースを複製」で編集用のタブを開きます。まずは <code>title</code> の起動メッセージを変えてみてください。<code>ORG $E000</code> を維持し、F2 →「書き換え」で保護を外し、「エディタから書き込む」で上書きを確認します。足りない部分を 0 で埋めて 8 KiB にします。保存した 8192 バイトの .bin も選べます。書き込み後は自動で保護して再起動します。</li>
+<li>VM 内から試す場合は<strong>標準 BIOS のバンク</strong>を選び、「サンプルを開く」から Flash を選択します。F2 の「書き換え」で保護を外し、設定画面を閉じて実行します。ページ 31 全体が消去され、新しい起動メッセージを書き込んで照合します。リセットすると <code>Hello from flash!</code> を確認できます。標準 BIOS は $FF00 の先頭 2 バイトが V8 なら続く最大64文字を表示します。</li>
+<li>起動できなくなったら F2 →「起動設定」で別のバンクに切り替えます。両方起動しない場合も「復旧」から対象を選べます。復旧はそのバンクと CMOS を工場出荷状態に戻し、RAM を消去して再起動します。もう片方のバンクとディスクは保持します。</li>
 </ol>
-<p>ジャンプ命令は「PCを3進めたあと」にPCを上書きします。だから <code>JMP loop</code> はlabelの番地へ飛べます。</p>
-<p><strong>止まる条件</strong></p>
-<ul>
-<li><code>HLT</code> を実行した</li>
-<li>実行後に <code>PC + 3 &gt;= 65536</code>（メモリの終端近く）になった</li>
-<li>未知のオペコードを実行した → <strong>エラーを投げて停止</strong></li>
-</ul>
-<blockquote>
-<p>⚠ メモリは電源投入時に全部0です。<strong>オペコード0は <code>NOP</code>（何もしない）</strong>なので、プログラムの末尾に <code>HLT</code> を書き忘れると、CPUは0を読み続けて（NOPを実行しながら）メモリの奥へ進んでいきます。必ずプログラムは <code>HLT</code> か無限ループで終わらせてください。</p>
-</blockquote>
-<hr />
-<h2 id="6">6. 命令リファレンス</h2>
-<p>記号: <code>[n]</code> = アドレスnのメモリの中身、<code>imm</code> = 即値（数値そのもの）。</p>
-<h3 id="61">6.1 一覧表</h3>
+<blockquote><p>BIOS はこの VM 専用です。未検証のコードで仮想ディスクを書き換えたり、NIC から外部に通信したりできます。保護を外すと現在のコードは一時停止します。「再開」でそのコードにも書き込みを許可することになります。リセットまたは電源オフで ROM を再び保護します。BIOS と CMOS はディスクとは別の IndexedDB に保存します。保存不可や別タブとの競合が表示されたら、変更した BIOS を .bin で退避してください。</p></blockquote>
+<h3>BIOS 1.1 呼び出し表</h3>
+<p>例として <code>LDI 'V'</code> の次に <code>CALL $E003</code> を実行すると V を表示します。入力以外の A とフラグは必要に応じて呼び出し側で退避してください。X は GETLINE 以外で保持されます。</p>
 <div class="tw"><table>
-<thead>
-<tr>
-<th>オペコード</th>
-<th>命令</th>
-<th>動作</th>
-<th>変わるフラグ</th>
-</tr>
-</thead>
+<thead><tr><th>アドレス</th><th>機能</th><th>入出力</th></tr></thead>
 <tbody>
-<tr>
-<td>0x00</td>
-<td><code>NOP</code></td>
-<td>何もしない</td>
-<td>-</td>
-</tr>
-<tr>
-<td>0x01</td>
-<td><code>HLT</code></td>
-<td>CPUを停止する</td>
-<td>-</td>
-</tr>
-<tr>
-<td>0x02</td>
-<td><code>LDI imm</code></td>
-<td>A ← imm（下位8bit）</td>
-<td>Z</td>
-</tr>
-<tr>
-<td>0x03</td>
-<td><code>LDX imm</code></td>
-<td>X ← imm（16bit）</td>
-<td>Z</td>
-</tr>
-<tr>
-<td>0x04</td>
-<td><code>LDA addr</code></td>
-<td>A ← [addr]</td>
-<td>Z</td>
-</tr>
-<tr>
-<td>0x05</td>
-<td><code>STA addr</code></td>
-<td>[addr] ← A</td>
-<td>なし</td>
-</tr>
-<tr>
-<td>0x06</td>
-<td><code>LDA_X addr</code></td>
-<td>A ← [addr + X]</td>
-<td>Z</td>
-</tr>
-<tr>
-<td>0x07</td>
-<td><code>STA_X addr</code></td>
-<td>[addr + X] ← A</td>
-<td>なし</td>
-</tr>
-<tr>
-<td>0x08</td>
-<td><code>ADD addr</code></td>
-<td>A ← A + [addr]</td>
-<td>Z, C, N</td>
-</tr>
-<tr>
-<td>0x09</td>
-<td><code>SUB addr</code></td>
-<td>A ← A − [addr]</td>
-<td>Z, C, N</td>
-</tr>
-<tr>
-<td>0x0A</td>
-<td><code>CMP addr</code></td>
-<td>A と [addr] を比較（Aは変わらない）</td>
-<td>Z（一致なら true）</td>
-</tr>
-<tr>
-<td>0x0B</td>
-<td><code>INC</code></td>
-<td>A ← A + 1（255の次は0）</td>
-<td>Z</td>
-</tr>
-<tr>
-<td>0x0C</td>
-<td><code>DEC</code></td>
-<td>A ← A − 1（0の前は255）</td>
-<td>Z</td>
-</tr>
-<tr>
-<td>0x0D</td>
-<td><code>INX</code></td>
-<td>X ← X + 1</td>
-<td>Z</td>
-</tr>
-<tr>
-<td>0x0E</td>
-<td><code>DEX</code></td>
-<td>X ← X − 1</td>
-<td>Z</td>
-</tr>
-<tr>
-<td>0x0F</td>
-<td><code>CPX imm</code></td>
-<td>X と imm を比較</td>
-<td>Z（一致なら true）</td>
-</tr>
-<tr>
-<td>0x10</td>
-<td><code>JMP addr</code></td>
-<td>PC ← addr（無条件ジャンプ）</td>
-<td>-</td>
-</tr>
-<tr>
-<td>0x11</td>
-<td><code>JZ addr</code></td>
-<td>Z が true なら PC ← addr</td>
-<td>-</td>
-</tr>
-<tr>
-<td>0x12</td>
-<td><code>JNZ addr</code></td>
-<td>Z が false なら PC ← addr</td>
-<td>-</td>
-</tr>
+<tr><td>$E003</td><td>PUTC</td><td>A の文字を表示。8 は後退消去、10 と 13 はそれぞれ改行</td></tr>
+<tr><td>$E006</td><td>PUTS</td><td>X の指す 0 終端の文字列を表示</td></tr>
+<tr><td>$E009</td><td>GETKEY</td><td>1 キーを A に返す。待機中は割り込みマスクを一時的にキー専用にする</td></tr>
+<tr><td>$E00C</td><td>CLS</td><td>テキスト領域を 0 で埋め、カーソルを左上に戻す</td></tr>
+<tr><td>$E00F / $E012</td><td>READ / WRITE</td><td>X がセクタ番号、$C054 が転送先または転送元。完了まで待つ。A=0 は成功、失敗時はエラー番号</td></tr>
+<tr><td>$E015</td><td>GETLINE</td><td>最大 72 文字を $0600 に 0 終端で格納。X は文字数</td></tr>
+<tr><td>$E018 / $E01B</td><td>PRINT8 / CR</td><td>A を符号なし十進数で表示 / 改行</td></tr>
+</tbody>
+</table></div>
+<h2 id="4">4. メモリマップ</h2>
+<p>アドレスバスは16bit、データバスは8bitです。CPU から同時に見える範囲は 64 KiB です。RAM 上のコードは自分で書き換えられます。</p>
+<div class="tw"><table>
+<thead><tr><th>範囲</th><th>機能</th></tr></thead>
+<tbody>
+<tr><td>$0000〜$7FFF</td><td>RAM。エディタの既定の開始位置は $0000。DOS 動作中はシステムと共有</td></tr>
+<tr><td>$8000〜$8F9F</td><td>文字 VRAM（4,000 バイト）</td></tr>
+<tr><td>$8FA0〜$8FFF</td><td>RAM。POST が $8FFE を検査に使用</td></tr>
+<tr><td>$9000〜$9FFF</td><td>グラフィック VRAM の 4 KiB 窓。$C005 でバンクを選択</td></tr>
+<tr><td>$A000〜$BFFF</td><td>RAM</td></tr>
+<tr><td>$C000〜$C0FF</td><td>周辺機器の MMIO。未定義の番地は予約</td></tr>
+<tr><td>$C100〜$DFFF</td><td>RAM。$CA00〜$CBFF は起動セクタ、上端からスタックが伸びる</td></tr>
+<tr><td>$E000〜$FFFF</td><td>選択中の BIOS 8 KiB。通常の書き込みは無視。変更にはフラッシュ命令を使用</td></tr>
+</tbody>
+</table></div>
+<h2 id="5-cpu">5. CPU と割り込み</h2>
+<p>A は8bitのアキュムレータ、X は16bitのインデックス、PC は次の命令を指す16bitのプログラムカウンタです。SP は16bitで、初期値 $E000 から1減らして書き込み、読み出してから1増やします。16bit 値は上位、下位の順で積み、SP の指す所に下位バイトが残ります。スタック境界の検査はありません。</p>
+<p>フラグを1バイトに積むときの bit 0〜4 は順に Z（ゼロ）、C（加算の桁上がり、減算の借り）、N（最上位ビット）、V（符号付きオーバーフロー）、I（割り込み禁止）です。初期状態は I のみ 1。比較は減算と同じフラグを立て、元の値を保ちます。</p>
+<p>各命令は 3 バイト固定です。先頭は命令番号、続く 2 バイトはオペランドの下位・上位です。例として <code>STA $8000</code> は <code>05 00 80</code> です。引数なしの命令でも 2 バイトを 0 で埋めます。命令取得で PC は 3 進み、$FFFF の次は $0000 に戻ります。</p>
+<h3>割り込みの流れ</h3>
+<p>$C040 と $C041 の論理積が非ゼロになると IRQ 線が上がります。I=0 なら命令境界で PC、フラグの順に積み、I=1 にして $C042 の16bit値に分岐します。受理に 7 クロックかかります。A と X は割り込み処理で保存してください。原因を解除してから IRET で戻ります。WAI は I=1 でも IRQ 線で復帰し、その場合は次の命令へ進みます。INT は I に関係なく $C044 のベクタを使います。</p>
+<h2 id="6">6. 命令リファレンス</h2>
+<h3 id="61">6.1 一覧表</h3>
+<p>n は8bit即値、w は16bit即値、a は16bitアドレス、[a] はその番地の値、[a]₁₆ はリトルエンディアンで読んだ2バイトです。フラグ欄にないビットは保持します。分岐は不成立 / 成立の順にクロック数を示します。</p>
+<div class="tw"><table>
+<thead><tr><th>番号</th><th>命令</th><th>動作</th><th>フラグ</th><th>クロック</th></tr></thead>
+<tbody>
+<tr><td>$00</td><td><code>NOP</code></td><td>何もしない</td><td>-</td><td>3</td></tr>
+<tr><td>$01</td><td><code>HLT</code></td><td>停止。割り込みでは再開しない</td><td>-</td><td>3</td></tr>
+<tr><td>$02</td><td><code>LDI n</code></td><td>A ← n</td><td>ZN</td><td>3</td></tr>
+<tr><td>$03</td><td><code>LDX w</code></td><td>X ← w</td><td>ZN</td><td>3</td></tr>
+<tr><td>$04</td><td><code>LDA a</code></td><td>A ← [a]</td><td>ZN</td><td>4</td></tr>
+<tr><td>$05</td><td><code>STA a</code></td><td>[a] ← A</td><td>-</td><td>4</td></tr>
+<tr><td>$06</td><td><code>LDA_X a</code></td><td>A ← [a+X]</td><td>ZN</td><td>5</td></tr>
+<tr><td>$07</td><td><code>STA_X a</code></td><td>[a+X] ← A</td><td>-</td><td>5</td></tr>
+<tr><td>$08</td><td><code>ADD a</code></td><td>A ← A + [a]</td><td>ZCNV</td><td>4</td></tr>
+<tr><td>$09</td><td><code>SUB a</code></td><td>A ← A − [a]</td><td>ZCNV</td><td>4</td></tr>
+<tr><td>$0A</td><td><code>CMP a</code></td><td>A − [a] を比較</td><td>ZCNV</td><td>4</td></tr>
+<tr><td>$0B</td><td><code>INC</code></td><td>A ← A + 1</td><td>ZNV</td><td>3</td></tr>
+<tr><td>$0C</td><td><code>DEC</code></td><td>A ← A − 1</td><td>ZNV</td><td>3</td></tr>
+<tr><td>$0D</td><td><code>INX</code></td><td>X ← X + 1</td><td>ZNV</td><td>3</td></tr>
+<tr><td>$0E</td><td><code>DEX</code></td><td>X ← X − 1</td><td>ZNV</td><td>3</td></tr>
+<tr><td>$0F</td><td><code>CPX w</code></td><td>X − w を比較</td><td>ZCNV</td><td>3</td></tr>
+<tr><td>$10</td><td><code>JMP a</code></td><td>PC ← a</td><td>-</td><td>3</td></tr>
+<tr><td>$11</td><td><code>JZ a</code></td><td>Z=1 で分岐</td><td>-</td><td>3 / 4</td></tr>
+<tr><td>$12</td><td><code>JNZ a</code></td><td>Z=0 で分岐</td><td>-</td><td>3 / 4</td></tr>
+<tr><td>$13</td><td><code>AND a</code></td><td>A と [a] の論理積を A に格納</td><td>ZN</td><td>4</td></tr>
+<tr><td>$14</td><td><code>OR a</code></td><td>A と [a] の論理和を A に格納</td><td>ZN</td><td>4</td></tr>
+<tr><td>$15</td><td><code>XOR a</code></td><td>A と [a] の排他的論理和を A に格納</td><td>ZN</td><td>4</td></tr>
+<tr><td>$16</td><td><code>NOT</code></td><td>A の全ビットを反転</td><td>ZN</td><td>3</td></tr>
+<tr><td>$17</td><td><code>SHL</code></td><td>左シフト。bit7 → C、bit0 ← 0</td><td>ZCN</td><td>3</td></tr>
+<tr><td>$18</td><td><code>SHR</code></td><td>右シフト。bit0 → C、bit7 ← 0</td><td>ZCN</td><td>3</td></tr>
+<tr><td>$19</td><td><code>ROL</code></td><td>左回転。bit7 → C、bit0 ← 旧 C</td><td>ZCN</td><td>3</td></tr>
+<tr><td>$1A</td><td><code>ROR</code></td><td>右回転。bit0 → C、bit7 ← 旧 C</td><td>ZCN</td><td>3</td></tr>
+<tr><td>$1B</td><td><code>ADC a</code></td><td>A ← A + [a] + C</td><td>ZCNV</td><td>4</td></tr>
+<tr><td>$1C</td><td><code>SBC a</code></td><td>A ← A − [a] − C</td><td>ZCNV</td><td>4</td></tr>
+<tr><td>$1D</td><td><code>JC a</code></td><td>C=1 で分岐</td><td>-</td><td>3 / 4</td></tr>
+<tr><td>$1E</td><td><code>JNC a</code></td><td>C=0 で分岐</td><td>-</td><td>3 / 4</td></tr>
+<tr><td>$1F</td><td><code>JN a</code></td><td>N=1 で分岐</td><td>-</td><td>3 / 4</td></tr>
+<tr><td>$20</td><td><code>JP a</code></td><td>N=0 で分岐。ゼロを含む</td><td>-</td><td>3 / 4</td></tr>
+<tr><td>$21</td><td><code>JV a</code></td><td>V=1 で分岐</td><td>-</td><td>3 / 4</td></tr>
+<tr><td>$22</td><td><code>JNV a</code></td><td>V=0 で分岐</td><td>-</td><td>3 / 4</td></tr>
+<tr><td>$23</td><td><code>PUSH</code></td><td>A を積む</td><td>-</td><td>4</td></tr>
+<tr><td>$24</td><td><code>POP</code></td><td>A を取り出す</td><td>ZN</td><td>4</td></tr>
+<tr><td>$25</td><td><code>CALL a</code></td><td>次の PC を積み a へジャンプ</td><td>-</td><td>6</td></tr>
+<tr><td>$26</td><td><code>RET</code></td><td>PC を取り出す</td><td>-</td><td>6</td></tr>
+<tr><td>$27</td><td><code>INT</code></td><td>PC とフラグを積み I=1、PC ← [$C044]₁₆</td><td>I</td><td>8</td></tr>
+<tr><td>$28</td><td><code>IRET</code></td><td>フラグ、PC の順に復元</td><td>ZCNVI</td><td>7</td></tr>
+<tr><td>$29</td><td><code>CLI</code></td><td>割り込みを許可</td><td>I=0</td><td>3</td></tr>
+<tr><td>$2A</td><td><code>SEI</code></td><td>割り込みを禁止</td><td>I=1</td><td>3</td></tr>
+<tr><td>$2B</td><td><code>TAX</code></td><td>X ← A（上位 0）</td><td>ZN</td><td>3</td></tr>
+<tr><td>$2C</td><td><code>TXA</code></td><td>A ← X 下位</td><td>ZN</td><td>3</td></tr>
+<tr><td>$2D</td><td><code>WAI</code></td><td>IRQ 線が上がるまで待つ</td><td>-</td><td>3</td></tr>
+<tr><td>$2E</td><td><code>ADDI n</code></td><td>A ← A + n</td><td>ZCNV</td><td>3</td></tr>
+<tr><td>$2F</td><td><code>SUBI n</code></td><td>A ← A − n</td><td>ZCNV</td><td>3</td></tr>
+<tr><td>$30</td><td><code>CMPI n</code></td><td>A − n を比較</td><td>ZCNV</td><td>3</td></tr>
+<tr><td>$31</td><td><code>ANDI n</code></td><td>A ← A AND n</td><td>ZN</td><td>3</td></tr>
+<tr><td>$32</td><td><code>ORI n</code></td><td>A ← A OR n</td><td>ZN</td><td>3</td></tr>
+<tr><td>$33</td><td><code>XORI n</code></td><td>A ← A XOR n</td><td>ZN</td><td>3</td></tr>
+<tr><td>$34</td><td><code>LDX_M a</code></td><td>X ← [a]₁₆</td><td>ZN</td><td>5</td></tr>
+<tr><td>$35</td><td><code>STX a</code></td><td>[a]₁₆ ← X</td><td>-</td><td>5</td></tr>
+<tr><td>$36</td><td><code>ADX w</code></td><td>X ← X + w</td><td>ZCNV</td><td>4</td></tr>
+<tr><td>$37</td><td><code>PUSHX</code></td><td>X を積む</td><td>-</td><td>5</td></tr>
+<tr><td>$38</td><td><code>POPX</code></td><td>X を取り出す</td><td>ZN</td><td>5</td></tr>
+<tr><td>$39</td><td><code>TXH</code></td><td>A ← X 上位</td><td>ZN</td><td>3</td></tr>
+<tr><td>$3A</td><td><code>LDS w</code></td><td>SP ← w</td><td>-</td><td>3</td></tr>
+<tr><td>$3B</td><td><code>CMP_X a</code></td><td>A − [a+X] を比較</td><td>ZCNV</td><td>5</td></tr>
+<tr><td>$3C</td><td><code>JMP_X a</code></td><td>PC ← a+X</td><td>-</td><td>4</td></tr>
+<tr><td>$3D</td><td><code>CPX_M a</code></td><td>X − [a]₁₆ を比較</td><td>ZCNV</td><td>5</td></tr>
+<tr><td>$3E</td><td><code>PUSHF</code></td><td>フラグを積む</td><td>-</td><td>4</td></tr>
+<tr><td>$3F</td><td><code>POPF</code></td><td>フラグを取り出す</td><td>ZCNVI</td><td>4</td></tr>
 </tbody>
 </table></div>
 <h3 id="62">6.2 「即値」と「アドレス」の違い（最重要）</h3>
@@ -456,7 +270,7 @@ LDA 5         ; A = [5]        （5番地の中身）
 ADD 5         ; A = A + [5]    （5番地の中身を足す）
 CPX 5         ; X と 5 を比較   （5そのもの）
 </code></pre>
-<p><strong>つまり <code>ADD 3</code> は「3を足す」ではありません。</strong> 定数を足したいときは、まず定数をメモリに置いて（<code>DB</code>で）、その番地を指定します。</p>
+<p>定数 3 を加算するには <code>ADDI 3</code> を使います。次のようにメモリに置いた値を使うこともできます。</p>
 <pre><code>    LDI 10
     ADD three      ; A = 10 + [three] = 13
     HLT
@@ -485,7 +299,7 @@ loop:
     CPX 10
     JNZ loop
 </code></pre>
-<p>「大小比較」はできません。等しいか等しくないかだけで判断します。</p>
+<p>符号なしで A が 10 未満のときだけ分岐するには、<code>CMPI 10</code> に続いて <code>JC less</code> と書きます。</p>
 <hr />
 <h2 id="7">7. アセンブラ</h2>
 <p>CPUは数字しか分かりません。人間が <code>LDI 65</code> と書いたものを <code>02 41 00</code> に変換するのがアセンブラです。</p>
@@ -518,7 +332,7 @@ loop:
 <tr>
 <td>10進数</td>
 <td><code>65</code>, <code>-1</code></td>
-<td>そのまま（負数は16bitに丸められる）</td>
+<td>負数は指定した幅の2の補数として格納</td>
 </tr>
 <tr>
 <td>16進数</td>
@@ -547,10 +361,8 @@ loop:
 </tr>
 </tbody>
 </table></div>
-<p><code>LO</code> / <code>HI</code> は、16bitのアドレスを8bitレジスタに入れたいときに使います（NICの設定など）。<code>LO</code> <code>HI</code> は<strong>大文字で</strong>書く必要があります。</p>
-<blockquote>
-<p>式（<code>msg+1</code> のような計算）は<strong>使えません</strong>。</p>
-</blockquote>
+<p>2進数は <code>%1010</code> と書きます。式には <code>+</code>、<code>-</code>、括弧、<code>HI(msg+1)</code> や <code>LO(msg)</code> が使えます。関数名の大文字・小文字は区別しません。8bit 値は −128〜255、16bit 値は −32768〜65535、アドレスは 0〜65535 が範囲です。範囲外の値、引数忘れ、余分な引数、未定義ラベルは行番号付きのエラーになります。</p>
+<p><code>ORG $2000</code> は配置先を進めます。最初のデータより前なら開始位置を変え、途中なら間を 0 で埋めます。<code>DW</code> は16bit値をリトルエンディアンで並べ、<code>DS 16</code> は16バイトを 0 で確保します。<code>screen: EQU $8000</code> は定数定義です。ORG、DS、EQU はその行までに確定した値を使います。</p>
 <h3 id="74-db">7.4 <code>DB</code> ディレクティブ（データを直接置く）</h3>
 <p><code>DB</code> は命令ではなく「<strong>ここにバイト列を置く</strong>」という指示です。変数、定数、文字列テーブルに使います。</p>
 <pre><code>zero:  DB 0                  ; 1バイト（値0）
@@ -561,7 +373,8 @@ ch:    DB 'A', 15            ; 65, 15
 </code></pre>
 <ul>
 <li><code>DB</code> が占めるのは<strong>指定したバイト数だけ</strong>（命令のように3バイトではない）</li>
-<li><code>DB</code> で作った領域は<strong>RAM上にあるので書き換え可能</strong> → 変数として使える</li>
+<li>RAM に置いた <code>DB</code> は変数にも使えます。ROM の定数は通常の書き込みから保護されます。</li>
+<li><code>UTF8 '{"text":"こんにちは"}'</code> は1つの文字列を UTF-8 バイト列に変換します。二重引用符でも囲めます。終端は自動では付きません。本文の前後にラベルを付けると、その差がバイト数になります。</li>
 </ul>
 <pre><code>    LDI 42
     STA counter     ; counter 番地に 42 を保存
@@ -609,7 +422,7 @@ counter: DB 0
 </tbody>
 </table></div>
 <hr />
-<h2 id="8">8. 画面</h2>
+<h2 id="8">8. 画面と音源</h2>
 <h3 id="81">8.1 構成</h3>
 <ul>
 <li><strong>80列 × 25行</strong>のテキスト画面</li>
@@ -623,7 +436,7 @@ counter: DB 0
 </code></pre>
 <ul>
 <li><strong>文字コード</strong>: ASCII（0 または 32 のマスは何も描かれない）</li>
-<li><strong>属性</strong>: <strong>下位4bit</strong>が文字色（0〜15）。上位4bitは無視される</li>
+<li><strong>属性</strong>: <strong>下位4bit</strong>が文字色（0〜15）。上位4bitはセル別背景モードの背景色</li>
 </ul>
 <p>マス（行<code>row</code>・列<code>col</code>）のアドレス:</p>
 <pre><code>文字: 0x8000 + (row * 80 + col) * 2
@@ -633,7 +446,7 @@ counter: DB 0
 <blockquote>
 <p>⚠ <strong>属性が0だと黒色で、背景（初期は黒）と同化して見えません。</strong> 文字を書いたら、必ず属性（例: 15=白）も書いてください。画面に文字が出ない最大の原因です。</p>
 </blockquote>
-<h3 id="83-16">8.3 パレット（16色）</h3>
+<h3 id="83-16">8.3 リセット直後のパレット（16色）</h3>
 <div class="tw"><table>
 <thead>
 <tr>
@@ -694,181 +507,108 @@ counter: DB 0
 </tr>
 </tbody>
 </table></div>
-<h3 id="84">8.4 背景色とカーソル</h3>
-<ul>
-<li><strong>背景色は画面全体で1色</strong>。<code>0xC003</code> に色番号（下位4bit）を書くと変わる。マスごとの背景色は指定できない</li>
-<li><strong>カーソル</strong>は <code>0xC000</code>（X）と <code>0xC001</code>（Y）で位置を指定。範囲内なら、そのマスの下に白い2ピクセルの下線が出る。電源直後はメモリが0なので<strong>左上(0,0)に常に表示される</strong></li>
-</ul>
-<h3 id="85">8.5 描画のタイミング</h3>
-<p>VRAMに書いた瞬間に画面が変わるわけではなく、実行ループが<strong>1フレーム分の命令を実行するごとに</strong>画面全体を描き直します。</p>
-<hr />
-<h2 id="9-ui">9. 実行の仕組みとUI</h2>
-<h3 id="91">9.1 実行ループ</h3>
-<p><code>ui.js</code> の <code>runLoop()</code> が、概ね次を繰り返しています。</p>
-<pre><code>while (CPUが止まっていない &amp;&amp; 停止要求がない) {
-    CPUを 16667 命令ぶん実行する
-    画面を描き直す
-    1秒ごとにログへ速度を出す
-    次の画面更新タイミング（requestAnimationFrame）まで待つ
-}
-</code></pre>
-<ul>
-<li><code>CLOCK_HZ = 1,000,000</code>（1MHz）、60fps想定 → <strong>1フレームあたり16,667命令</strong></li>
-<li>ログに出る「cycles」は、実際には<strong>実行した命令数</strong>（1命令=1サイクルとして数えている）</li>
-<li>画面更新（requestAnimationFrame）に同期するので、<strong>120Hzのディスプレイでは約2倍速</strong>、別タブに切り替えると<strong>ほぼ止まる</strong>可能性があります</li>
-<li>ログの <code>eff = ... kHz</code> は、実測の実行速度です</li>
-</ul>
-<h3 id="92">9.2 ボタンと操作</h3>
-<p>HTMLが渡されていないので、確認できるのは <code>ui.js</code> から分かるものだけです。</p>
+<h3 id="84">8.4 ビデオレジスタ</h3>
 <div class="tw"><table>
-<thead>
-<tr>
-<th>操作</th>
-<th>内容</th>
-</tr>
-</thead>
+<thead><tr><th>番地</th><th>機能</th></tr></thead>
 <tbody>
-<tr>
-<td><strong>Boot &amp; Run</strong></td>
-<td>（主操作）実行中なら止める → メモリ全消去＆CPUリセット → アセンブル → 0x0000にロード → 実行開始</td>
-</tr>
-<tr>
-<td><strong>■ Stop / ▶ Resume</strong></td>
-<td>一時停止（PCなどCPU状態はそのまま）／続きから再開</td>
-</tr>
-<tr>
-<td><strong>⏻ Power ON/OFF</strong></td>
-<td>OFFにするとメモリ全消去・CPUリセット・画面を黒にする。ONで再び使える状態に</td>
-</tr>
-<tr>
-<td><strong>タブ</strong></td>
-<td>複数のソースを切り替えて編集（最後の1枚は閉じられない）</td>
-</tr>
-<tr>
-<td>ログ欄</td>
-<td>アセンブルエラー、実行速度、停止時のレジスタ値を表示</td>
-</tr>
+<tr><td>$C000 / $C001</td><td>カーソルの列 0〜79、行 0〜24。範囲外で非表示。0.5 秒ごとに点滅</td></tr>
+<tr><td>$C002 / $C003</td><td>BIOS が次の文字に書く属性 / 画面全体の背景色。既定は 15 / 0</td></tr>
+<tr><td>$C004</td><td>bit 0 は 1 でグラフィック、0 で文字。bit 1 はカーソルを隠す。bit 2 はセル別背景色。文字モードで bit 3 を立てて書くと UTF-8 表示窓を更新</td></tr>
+<tr><td>$C005</td><td>下位 2bit がバンク番号 0〜3。表示モードに関係なく切り替え可能</td></tr>
+<tr><td>$C006 / $C007</td><td>UTF-8 窓の開始行（0〜24）と行数。画面外は切り捨て</td></tr>
+<tr><td>$C008 / $C00A</td><td>各 2 バイト。先頭からのスクロール行数 / 最大スクロール行数（読み取り専用）</td></tr>
+<tr><td>$C00C / $C00E / $C00F</td><td>UTF-8 文字列の先頭（2 バイト）、文字色、左右余白の半角桁数。先頭から 8 KiB が DMA 可能な範囲を指定</td></tr>
+<tr><td>$C080〜$C09F</td><td>色番号 i の 12bit RGB は $C080 + 2×i に DW $0RGB の形式。DOS 起動時に配色を変更</td></tr>
 </tbody>
 </table></div>
-<blockquote>
-<p>コード上、<code>runProgram()</code>（「Load &amp; Run」＝カートリッジ差し替え相当）は、実行中に呼ぶと<strong>CPUを止めずにメモリだけ書き換える</strong>ホットスワップ動作です。この場合、PCが命令の途中を指してしまい、暴走することがあります（ログにも警告が出ます）。普通は Boot &amp; Run を使ってください。</p>
-</blockquote>
-<h3 id="93">9.3 エラーの種類</h3>
+
+<p>文字 ROM は ASCII の印字可能文字を収録しています。176〜178 は網点、179 と 196 は罫線、219〜223 はブロックです。その他の未定義の拡張文字は「?」になります。</p>
+<p>UTF-8 窓では $C004 への書き込み時に文字列を先頭から 0 まで、最大 8192 バイト読み込みます。通常の VRAM に重ねた表示で、元の内容は保持します。文字列や余白を変えたら再度 $C004 に書きます。スクロール位置だけはリアルタイムに変更できます。英数は 1 桁、日本語は 2 桁を使い、字体や絵文字はブラウザで使用できるフォントに依存します。</p>
+<h3>8.5 グラフィックと音源</h3>
+<p>160×200、1画素4bitです。座標 (x, y) のバイト位置は <code>80 × y + floor(x / 2)</code>。4096 で割った商を $C005 に書き、余りを $9000 に足した番地を使います。偶数 x が上位、奇数 x が下位です。全16,000 バイトを 640×400 に横4倍・縦2倍で表示します。</p>
+<pre><code>    LDI 1
+    STA $C004
+    LDI $CE       ; 左上の2画素を色12、色14に
+    STA $9000
+    HLT</code></pre>
+<p>$C060、$C063、$C066 は矩形波3チャンネル、$C069 は15bitシフトレジスタのノイズです。各先頭の 2 バイトに Hz 単位の周波数（ノイズは更新頻度）、+2 の下位4bitに音量 0〜15 を指定します。周波数か音量が 0 なら無音です。ブラウザ側の「音声」をオンにし、Sound サンプルを実行してキー 1〜4 を押します。一時停止は周辺機器の時計も止めます。HLT 後も音源、タイマー、開始済みのディスク転送は動くため、消音したい場合は HLT の前に音量を 0 にします。</p>
+<h2 id="9-ui">9. 実行とデバッグ</h2>
+<p>1 / 2 / 4 MHz を切り替えられます。標準は 2 MHz。命令ごとに消費クロックを加算し、余分に進んだ分を次回から引きます。ブラウザの表示更新ごとに実時間を測り、1回に進める上限は 100 ms です。非表示の間は実行を休止します。I/O の変化は命令単位で反映します。バス上の個々の信号や、実機の電気特性はモデル化していません。</p>
 <div class="tw"><table>
-<thead>
-<tr>
-<th>ログの表示</th>
-<th>原因</th>
-</tr>
-</thead>
+<thead><tr><th>操作</th><th>動作</th></tr></thead>
 <tbody>
-<tr>
-<td><code>Assemble error: Unknown mnemonic: XXX</code></td>
-<td>存在しない命令名</td>
-</tr>
-<tr>
-<td><code>Assemble error: Invalid operand: XXX</code></td>
-<td>解釈できないオペランド（ラベルの綴り間違いなど）</td>
-</tr>
-<tr>
-<td><code>Runtime error: Unknown opcode 0x.. at 0x..</code></td>
-<td>命令でないデータを実行してしまった（HLT忘れなど）</td>
-</tr>
+<tr><td>電源 / ディスク起動</td><td>電源を切ると RAM と VRAM を消去。再投入またはディスク起動は ROM の先頭から</td></tr>
+<tr><td>リセット</td><td>RAM を保持して CPU と周辺機器をリセット。BIOS と OS が作業領域や画面を書き換える</td></tr>
+<tr><td>実行（Ctrl+Enter）</td><td>アセンブル成功後、RAM と CPU を初期化し、プログラム先頭から直接実行。ROM の関数は使用可能</td></tr>
+<tr><td>一時停止 / 再開</td><td>停止時の PC から続行。HLT の後は「実行」などでロードし直す</td></tr>
+<tr><td>ステップ（F10）</td><td>停止中は1命令または IRQ 受理。WAI 待機中は1クロック進める。エディタから新たに開始する場合は先頭で停止</td></tr>
+<tr><td>… → RAMを残して実行</td><td>CPU と周辺機器をリセットし、RAM の内容を保って先頭からロード・実行</td></tr>
+<tr><td>… → PCを保って差し替え</td><td>実行中または一時停止中にメモリだけを書き換える実験用。旧 PC が新しい命令の途中を指す場合に注意</td></tr>
+<tr><td>… → 先頭で停止</td><td>ロード直後に停止。続いてステップや再開で調べる</td></tr>
+<tr><td>… → ステップオーバー（Shift+F10）</td><td>停止中の CALL / INT を復帰先まで実行。途中のブレークポイントも有効。その他の命令はステップと同じ</td></tr>
+<tr><td>… → 開く / 保存 / 作成</td><td>.asm は UTF-8 のソース、.bin は先頭からの生バイト列（BIOS は 8 KiB）、起動 .img はローダー付き720 KiB ディスク</td></tr>
 </tbody>
 </table></div>
-<hr />
-<h2 id="10-nichttp">10. 仮想NIC（HTTP通信）</h2>
-<p><strong>NIC</strong>はネットワークカードです。このVMでは、HTTP GETだけができます。専用命令はなく、<strong>MMIOレジスタ</strong>（0xC010〜）を普通の <code>STA</code>/<code>LDA</code> で読み書きして操作します。</p>
-<h3 id="101">10.1 レジスタ</h3>
+
+<p>行番号を押すか、デバッガで16進数の番地またはラベルを設定すると、その命令を実行する直前で止まります。ブレークポイントは1個で、ロード後も同じ絶対アドレスに残ります。PC の命令を先頭に逆アセンブルします。メモリ表示は入力キューを消費しません。BIOS を追う例では、BIOS ROM の参照タブを開き <code>$E000</code> を設定してリセットします。</p>
+<p>大きな画像データを含むサンプルは末尾の DB が長くなります。サンプルを開くと編集タブが増えます。タブの編集内容はページを閉じると消えるので、エディタで Ctrl+S を押して保存してください。</p>
+<h2 id="10-nichttp">10. 入出力レジスタ</h2>
+<p>CPU からは通常の LDA、STA 等で操作します。2 バイトの値は下位番地に下位バイトを置きます。NIC とドライブで共通の状態番号は 0 待機、1 成功、2 エラー、3 処理中です。</p>
 <div class="tw"><table>
-<thead>
-<tr>
-<th>アドレス</th>
-<th>名前</th>
-<th>役割</th>
-</tr>
-</thead>
+<thead><tr><th>番地</th><th>役割</th></tr></thead>
 <tbody>
-<tr>
-<td>0xC010</td>
-<td>CMD</td>
-<td>コマンド（0=リセット、1=HTTP GET）。<strong>書いた瞬間に実行開始</strong></td>
-</tr>
-<tr>
-<td>0xC011</td>
-<td>STATUS</td>
-<td>0=処理中、1=完了、2=エラー</td>
-</tr>
-<tr>
-<td>0xC012 / 0xC013</td>
-<td>TX_ADDR 下位/上位</td>
-<td>送信するURL文字列の場所</td>
-</tr>
-<tr>
-<td>0xC014</td>
-<td>TX_LEN</td>
-<td>URLの長さ（最大255）</td>
-</tr>
-<tr>
-<td>0xC015 / 0xC016</td>
-<td>RX_ADDR 下位/上位</td>
-<td>受信データの書き込み先</td>
-</tr>
-<tr>
-<td>0xC017</td>
-<td>RX_LEN</td>
-<td>受信したバイト数（NICが書く）</td>
-</tr>
+<tr><td>$C010 / $C011</td><td>NIC コマンド（0 中断・初期化、1 互換 GET、2 拡張リクエスト、3 続き）/ 状態（読み取り専用）</td></tr>
+<tr><td>$C012〜$C014</td><td>URL の先頭アドレス（2 バイト）と長さの下位バイト。0 終端または指定長まで。拡張時の上位は $C078</td></tr>
+<tr><td>$C015〜$C017</td><td>受信先アドレス（2 バイト）と実際の受信長（読み取り専用）。末尾の 0 のため計 256 バイトを確保</td></tr>
+<tr><td>$C018 / $C019</td><td>0 GET、1 POST、2 PUT、3 PATCH、4 DELETE、5 HEAD、6 OPTIONS。$C019 は 0 で通常通信、1 で North の鍵を付与</td></tr>
+<tr><td>$C01A〜$C01D</td><td>HTTP ステータス（2 バイト。未受信は 0）、続きフラグ、NIC エラー番号。すべて読み取り専用</td></tr>
+<tr><td>$C01E〜$C01F</td><td>拡張通信のタイムアウト（2 バイト、実時間のミリ秒）。0 は 10 秒。コマンドごとに計測</td></tr>
+<tr><td>$C070 / $C072</td><td>リクエストヘッダー先頭 / バイト数（各 2 バイト）。1 行 1 項目。LF または CRLF で区切る</td></tr>
+<tr><td>$C074 / $C076</td><td>本文先頭 / バイト数（各 2 バイト）。0 バイトなら本文なし。GET と HEAD は本文不可</td></tr>
+<tr><td>$C078 / $C079</td><td>URL 長の上位バイト / 接続状態（読み取り専用）。bit 0 NIC オン、bit 1 鍵あり、bit 2 書き込み許可</td></tr>
+<tr><td>$C07A〜$C07D</td><td>受信済みの合計バイト数（4 バイト、読み取り専用）。終端の 0 を含まない</td></tr>
+<tr><td>$C020 / $C021</td><td>キーを1つ取り出す（空は 0）/ 状態。bit 0 は入力あり、bit 1 はあふれ、bit 2 は Esc あり。最大 32 キー。満杯でも Esc は末尾のキーを置き換える</td></tr>
+<tr><td>$C022</td><td>bit 0 で受付許可、bit 1 を書くとキューとあふれを消去。初期値 1</td></tr>
+<tr><td>$C023</td><td>ジョイスティック。bit 0 から順に上・下・左・右・A・B。矢印と Space / Shift、ゲームパッドにも対応</td></tr>
+<tr><td>$C024</td><td>先頭キーを消費せず参照</td></tr>
+<tr><td>$C030〜$C031</td><td>タイマー周期（μs）。0 は 65,536 μs</td></tr>
+<tr><td>$C032</td><td>bit 0 開始、bit 1 繰り返し。書くと保留を消去して再設定。0 は停止</td></tr>
+<tr><td>$C033 / $C034</td><td>残り時間。下位を読むと上位をラッチ。続いて上位を読む</td></tr>
+<tr><td>$C040 / $C041</td><td>IRQ 保留 / 許可マスク。bit 0〜4 はキー・タイマー・ディスク・NIC・60 Hz 画面更新。保留の該当ビットに 1 を書くと解除。キーは入力が残る限り再度立つ</td></tr>
+<tr><td>$C042〜$C045</td><td>外部 IRQ ベクタ、INT ベクタの順に各 2 バイト。直接実行時はプログラムが設定する</td></tr>
+<tr><td>$C050 / $C051</td><td>ディスクコマンド（0 中断と初期化、1 読み、2 書き）/ 状態。処理中は 0 以外のコマンドを無視</td></tr>
+<tr><td>$C052〜$C055</td><td>セクタ番号 0〜1439 と DMA 用アドレス、各 2 バイト。開始時に固定し、完了時に 512 バイトを転送</td></tr>
+<tr><td>$C056</td><td>bit 0 は挿入済み、bit 1 は書き込み保護</td></tr>
+<tr><td>$C057</td><td>0 成功、1 未挿入、2 範囲外、3 DMA 不可、4 保護、5 不正コマンド</td></tr>
+<tr><td>$C058</td><td>メディア交換や保護切り替えで 1。書き込みで 0 に戻る</td></tr>
+<tr><td>$C0A0 / $C0A1</td><td>フラッシュ命令（0 中止、1 消去、2 書き込み、3 照合）/ 状態（0 待機、1 完了、2 エラー、3 処理中）</td></tr>
+<tr><td>$C0A2 / $C0A3</td><td>bit 0 保護中、bit 1 バンク B / エラー番号。1 保護、2 解除忘れ、3 ページ外、4 DMA 不可、5 要消去、6 不一致、7 命令不正</td></tr>
+<tr><td>$C0A4〜$C0A6</td><td>書き込み・照合元の DMA アドレス（2 バイト）とページ番号（0〜31）。各ページ 256 バイト</td></tr>
+<tr><td>$C0A7 / $C0A8</td><td>解除レジスタ / 起動設定（読み取り専用）。bit 0 ROM 優先、bit 1 高速 POST、bit 2 NIC 無効</td></tr>
 </tbody>
 </table></div>
-<h3 id="102">10.2 使い方の手順</h3>
+
+<p>DMA とエディタの直接ロードに使えるのは $0000〜$8FFF、$A000〜$BFFF、$C100〜$DFFF のいずれかに収まる連続領域です。ディスクの転送時間は 22 ms にトラック移動1本あたり 3 ms を加えます。モーターは 2 秒間転送がないと停止し、再始動時に 150 ms が加わります。</p>
+<h3>フラッシュの操作</h3>
+<p>通常の STA では ROM の内容は変わりません。保護を外し、消去・書き込みの各命令の前に $C0A7 に <code>$55</code>、<code>$AA</code> の順で書き込みます。消去は 18 ms で対象ページを全ビット 1 にし、書き込みは 3 ms で 1 を 0 に変えます。0 を 1 に戻すには消去が必要です。照合は保護中でも可能で 0.5 ms かかります。処理中は $C0A1 が 3 です。完了前のリセットでは進行中の命令を取り消します。すでに完了した消去は戻りません。実行中の命令が消えないよう、書き換えプログラムは RAM に置きます。</p>
+<h3 id="nic">仮想 NIC と North 接続</h3>
 <ol>
-<li>URL文字列をメモリに置く（<code>DB "http://..."</code>）</li>
-<li>TX_ADDR、TX_LEN、RX_ADDRを設定する</li>
-<li>CMD に <code>1</code> を書く</li>
-<li>STATUS が 0 でなくなるまで、<strong>ポーリング</strong>（繰り返し読んで待つ）</li>
-<li>STATUS=1 なら、RX_ADDR のメモリに結果（0終端の文字列）が入っている</li>
+<li><a href="index.html#north">North サンプルを開き</a>、「North 接続」で読み取り専用 API キーまたは <code>posts.read</code> 権限の OAuth アクセストークンを入力します。North のログインパスワードを使う必要はありません。</li>
+<li>「ホームの取得のみ」を選び「設定してサンプルを開く」を押すと NIC がオンになり、実行中のコードは一時停止します。この時点では鍵の有効性をサーバーに問い合わせません。</li>
+<li>「実行」で <code>GET /2/timelines/home</code> を送信します。VM のコードが <code>data.items</code> から投稿者と本文を取り出します。Enter または N で次の投稿へ、上下でスクロール、R で先頭を再取得、Esc で終了します。続きがあるときは次ページの確認画面で Enter を押します。画像・動画は取得しません。</li>
+<li>終了したら NIC をオフにします。接続画面の「鍵を破棄」では通常の HTTP 通信を有効にしたまま North の鍵だけを破棄できます。</li>
 </ol>
-<h3 id="103-1">10.3 例（送信〜待機〜先頭1文字を画面へ）</h3>
-<pre><code>    LDI LO(url)
-    STA 0xC012       ; TX_ADDR 下位
-    LDI HI(url)
-    STA 0xC013       ; TX_ADDR 上位
-    LDI 19           ; URLの長さ
-    STA 0xC014
-
-    LDI 0x00
-    STA 0xC015       ; RX_ADDR = 0x4000
-    LDI 0x40
-    STA 0xC016
-
-    LDI 1
-    STA 0xC010       ; GET 開始！
-
-wait:
-    LDA 0xC011       ; STATUS を読む
-    CMP busy         ; 0 (処理中) と比べる
-    JZ  wait         ; まだ処理中なら待つ
-
-    LDA 0x4000       ; 受信データの1文字目
-    STA 0x8000
-    LDI 15
-    STA 0x8001
-    HLT
-
-busy: DB 0
-url:  DB &quot;http://example.com/&quot;
-</code></pre>
-<h3 id="104">10.4 制限事項</h3>
-<ul>
-<li>受信は<strong>最大255バイト</strong>まで（超えた分は切り捨て）</li>
-<li>文字は下位8bitに丸められるので、日本語など非ASCII文字は化ける</li>
-<li>ブラウザの <code>fetch()</code> を使うため、<strong>CORS制限</strong>を受ける（相手サーバーが許可していないとエラー=STATUS 2）</li>
-<li>受信データは <code>RX_ADDR</code> に直接書かれる。プログラム領域などと重なると<strong>自分のコードを壊す</strong></li>
-<li>STATUSの「処理中」を示す値が <code>0</code> なので、CMDを書く前のSTATUSも0（初期状態と区別できない）。必ず先にCMDを書いてから待つこと</li>
-<li>通信は非同期。CPUは止まらず進み続けるので、結果が必要なら自分でポーリングする</li>
-</ul>
-<hr />
+<blockquote><p>鍵はブラウザ側でタブを開いている間だけ保持します。<strong>ソースや URL に実際の鍵を書かないでください。</strong> ホストが鍵を付与するのは HTTPS の <code>api.north.rip</code> のみです。初期設定はホームの GET だけです。読み取りを広げると /2/ 配下の GET と HEAD、書き込みを許可すると投稿や削除を含む操作も可能になります。サーバー側の権限も必要です。VM のコードは受信したデータを読み、別のサーバーに送信できます。信頼できるプログラムにだけ権限を与えてください。</p></blockquote>
+<p>HTTP 401 は鍵や有効期限、403 は許可範囲、429 は呼び出し頻度を確認します。接続設定の表示は鍵を保持していることを示すだけです。鍵を破棄しても North 側の発行済みキーは失効しません。</p>
+<h3>自作プログラムから HTTP(S) を使う</h3>
+<p>NIC は初期状態でオフです。URL と受信先を設定後、$C010 に 1 を書くと互換 GET が動きます。10 秒でタイムアウトし、成功時に先頭 255 バイトまでを返します。ヘッダー・本文の指定や分割読み取りには 2 を使います。ブラウザの Cookie は送信せず、リダイレクトは拒否します。通信先で CORS の許可が必要な場合があります。指定できるヘッダーはブラウザの制約を受けます。<a href="https://developer.mozilla.org/en-US/docs/Glossary/Forbidden_request_header" rel="noreferrer">MDN のヘッダー一覧</a>も参照してください。</p>
+<ol>
+<li>送信前に URL、受信先、メソッド、ヘッダー、本文を設定します。ヘッダーは <code>Content-Type: application/json</code> のような形式です。$C019 が 1 のときは Authorization を直接指定できません。</li>
+<li>$C010 に 2 を書きます。$C011 が 3 の間は通信中です。終了時は成功・失敗どちらも $C040 の bit 3 が立ちます。$C040 に 8 を書いて解除します。通信中は 0 以外のコマンドを無視します。</li>
+<li>状態 1 は拡張 HTTP の応答が届いたことを表します。401 や 429 でも本文を読めます。<code>LDX_M $C01A</code> で HTTP ステータスを読み、$C017 のバイト数だけ受信先から取り出します。バイナリには途中の 0 も含まれます。</li>
+<li>$C01C が 1 なら $C010 に 3 を書いて続きを読みます。入力待ちを挟んでも通信待ち時間には含めません。最後に 0 バイトの完了が返る場合があります。マルチバイト文字が境界をまたぐため、1 回の受信で文字が完結するとは限りません。途中でやめるときは $C010 に 0 を書きます。</li>
+</ol>
+<p>状態 2 の場合は $C01D を確認します。1 は NIC オフ、2 は命令やメソッド不正、3 は DMA 範囲外、4 は URL 不正、5 はヘッダーや本文の不正、6 は鍵なし、7 は許可範囲外、8 はタイムアウト、9 は通信失敗、10 は続きなし、11 は互換 GET の HTTP エラー、12 は接続設定変更による中断です。</p>
 <h2 id="11">11. 実践チュートリアル</h2>
 <h3 id="11_1">例1：1文字を表示する</h3>
 <pre><code>    LDI 65           ; 'A'
@@ -911,7 +651,7 @@ ascii0: DB '0'       ; '0' の文字コード(48)
     HLT
 </code></pre>
 <h3 id="5">例5：文字列を表示する（インターリーブ方式）</h3>
-<p>このCPUは<strong>インデックスレジスタが1つ（X）しかない</strong>ので、「読む側」と「書く側」を別々に進められません。デモの <code>hello</code> は、<strong>文字と属性を交互に並べたテーブル</strong>を、VRAMにそのままコピーすることで解決しています。</p>
+<p>このCPUは<strong>インデックスレジスタが1つ（X）しかない</strong>ので、「読む側」と「書く側」を別々に進められません。この例では、<strong>文字と属性を交互に並べたテーブル</strong>を、VRAMにそのままコピーすることで解決しています。</p>
 <pre><code>loop:
     LDA_X msg        ; msg[X] を読む
     CMP zero         ; 0 なら終端
@@ -933,39 +673,25 @@ msg:
 <p>テーブル中の<strong>属性を0にしてはいけません</strong>。コピー中に「0だ、終端だ」と判定されて途中で終わります。</p>
 </blockquote>
 <hr />
-<h2 id="12">12. デモプログラムの読み解き</h2>
-<p><code>ui.js</code> にある5本のデモの概要です。</p>
+<h2 id="12">12. サンプル一覧</h2>
 <div class="tw"><table>
-<thead>
-<tr>
-<th>デモ</th>
-<th>内容</th>
-</tr>
-</thead>
+<thead><tr><th>名前</th><th>試し方</th></tr></thead>
 <tbody>
-<tr>
-<td><code>hello</code></td>
-<td>例5と同じ方式で "Hello" を5色で表示</td>
-</tr>
-<tr>
-<td><code>fill</code></td>
-<td>背景を赤にして、画面全体を白い 'X' で埋める（4000バイトを2バイトずつ書く）</td>
-</tr>
-<tr>
-<td><code>lines</code></td>
-<td><code>*</code> を2か所に書く（※13章参照：コメントの意図とは違う動きをする）</td>
-</tr>
-<tr>
-<td><code>counter</code></td>
-<td><code>0123456789</code> を黄色で表示。<code>DB "0123456789"</code> の文字を順にコピー（※属性にも文字コードが入る）</td>
-</tr>
-<tr>
-<td><code>colors</code></td>
-<td>背景色を16色順に切り替え続ける無限ループ（Stopで停止）。内側の二重ループは単なる「時間待ち」</td>
-</tr>
+<tr><td>Hello / Counter</td><td>BIOS で文字列を出力。Counter は PUSH と POP でループ変数を保護</td></tr>
+<tr><td>Flags / Interrupt</td><td>ステップで加減算フラグ、INT と IRET の前後で SP を観察</td></tr>
+<tr><td>Dusk</td><td>夕暮れの湖を展開。垂直帰線 IRQ でパレットを回して水面を動かす</td></tr>
+<tr><td>Colors / Fill / Lines</td><td>セルの属性、全画面の塗りつぶし、最上行と最下行の罫線</td></tr>
+<tr><td>Sound</td><td>音声をオンにして 1〜4 で矩形波とノイズを切り替え。Esc で終了</td></tr>
+<tr><td>Timer</td><td>50 ms 周期のタイマー割り込みを 20 回数えて1秒を作る</td></tr>
+<tr><td>Keys</td><td>画面を選択して半角英数を入力。キー割り込みで画面に出力。Esc で終了</td></tr>
+<tr><td>Stick</td><td>矢印キーでブロックを移動、Space で色を変更</td></tr>
+<tr><td>Disk</td><td>ドライブ A から最初のセクタを読み、ブート署名を確認</td></tr>
+<tr><td>NIC</td><td>URL を自分の HTTP サーバーに合わせ、NIC をオンにして実行</td></tr>
+<tr><td>JSON</td><td>手元の http://127.0.0.1:8000/echo に日本語 JSON を POST。エコーサーバーを用意するか URL を差し替える</td></tr>
+<tr><td>North</td><td>読み取りキーでホームを取得。分割受信、JSON 解析、UTF-8 表示、ページ送りの実例</td></tr>
+<tr><td>Flash</td><td>標準 BIOS のページ 31 に起動メッセージを書き込んで照合。保護を外した場合のみ動作</td></tr>
 </tbody>
 </table></div>
-<hr />
 <h2 id="13">13. 用語集</h2>
 <div class="tw"><table>
 <thead>
@@ -985,7 +711,7 @@ msg:
 </tr>
 <tr>
 <td><strong>レジスタ</strong></td>
-<td>CPU内部の小さな作業用記憶（A, X, PC）</td>
+<td>CPU内部の小さな作業用記憶（A, X, PC, SP）</td>
 </tr>
 <tr>
 <td><strong>PC（プログラムカウンタ）</strong></td>
@@ -1059,67 +785,69 @@ msg:
 </table></div>
 <hr />
 <h2 id="14">14. ソースコード対応表</h2>
-<p>何かを変更したいときに、どこを見ればよいかの索引です。</p>
 <div class="tw"><table>
-<thead>
-<tr>
-<th>やりたいこと</th>
-<th>場所</th>
-</tr>
-</thead>
+<thead><tr><th>source 内のファイル</th><th>担当</th></tr></thead>
 <tbody>
-<tr>
-<td>新しい命令を追加したい</td>
-<td><code>machine.js</code> の <code>OP</code> 表と <code>CPU.step()</code> の <code>switch</code></td>
-</tr>
-<tr>
-<td>新しいアセンブラ構文（式、<code>ORG</code>等）</td>
-<td><code>assembler.js</code> の <code>parseOperand</code>、<code>assemble</code></td>
-</tr>
-<tr>
-<td>メモリマップを変える</td>
-<td><code>machine.js</code> の定数（<code>VRAM_BASE</code>, <code>MMIO_*</code>）</td>
-</tr>
-<tr>
-<td>画面の見た目（フォント、サイズ、色）</td>
-<td><code>machine.js</code> の <code>VideoChip</code>、<code>PALETTE</code></td>
-</tr>
-<tr>
-<td>NICの機能追加</td>
-<td><code>machine.js</code> の <code>NIC.handleCommand</code></td>
-</tr>
-<tr>
-<td>実行速度</td>
-<td><code>ui.js</code> の <code>CLOCK_HZ</code>、<code>CYCLES_PER_FRAME</code></td>
-</tr>
-<tr>
-<td>ボタン動作、電源、停止/再開</td>
-<td><code>ui.js</code> の <code>bootAndRun</code>, <code>onStopResume</code>, <code>togglePower</code>, <code>runLoop</code></td>
-</tr>
-<tr>
-<td>デモプログラム</td>
-<td><code>ui.js</code> の <code>DEMOS</code></td>
-</tr>
-<tr>
-<td>リセット時の開始アドレス</td>
-<td><code>machine.js</code> の <code>RESET_VECTOR</code>（現在 0x0000）</td>
-</tr>
+<tr><td>machine.js / assembler.js</td><td>命令表、CPU、逆アセンブル、2パスアセンブラ</td></tr>
+<tr><td>computer.js / devices.js</td><td>メモリバス、クロック、IRQ、キー、タイマー、FDC、音源</td></tr>
+<tr><td>nic.js / north.js</td><td>HTTP(S) 通信と鍵の保持、ホームを読むアセンブリ</td></tr>
+<tr><td>firmware.js / panels.js</td><td>デュアル BIOS、保護スイッチ、フラッシュ、設定画面</td></tr>
+<tr><td>bios.js / dos.js / basic.js</td><td>VM のアセンブリで書かれた BIOS、DOS、BASIC</td></tr>
+<tr><td>disk.js / storage.js</td><td>起動ディスク作成、出荷時のファイル、IndexedDB</td></tr>
+<tr><td>video.js / demos.js</td><td>文字 ROM と映像出力、サンプルコード</td></tr>
+<tr><td>editor.js / ui.js / style.css</td><td>タブ、編集、実行、音声出力、デバッガと画面レイアウト</td></tr>
 </tbody>
 </table></div>
-<hr />
-<h2 id="_2">付録: 命令早見表（チートシート）</h2>
-<pre><code>LDI imm    A=imm          LDX imm    X=imm
-LDA addr   A=[addr]       STA addr   [addr]=A
-LDA_X addr A=[addr+X]     STA_X addr [addr+X]=A
-ADD addr   A+=[addr]      SUB addr   A-=[addr]
-CMP addr   A==[addr]→Z    CPX imm    X==imm→Z
-INC / DEC  A±1            INX / DEX  X±1
-JMP addr   無条件ジャンプ   JZ addr    Z=trueで分岐
-JNZ addr   Z=falseで分岐   HLT        停止   NOP 何もしない
-
-アドレス:  プログラム 0x0000〜  VRAM 0x8000〜(文字,属性の2バイト/マス)
-          背景色 0xC003  カーソル 0xC000/0xC001  NIC 0xC010〜0xC017
-</code></pre>
+<h2 id="dos">15. ディスクと VM-8 DOS</h2>
+<p>ドライブ A でイメージを切り替えます。「.img を読み込む」は 737,280 バイトのファイルをコピーして最初は書き込み保護で挿入します。元のファイルは変更しません。保護は挿入時の設定です。「.img」は現在のディスクをダウンロードします。ディスクを交換する操作だけでは再起動しません。</p>
+<p>書き込みはブラウザの IndexedDB に保存します。ブラウザ、プロファイル、サイトが異なると保存先も変わります。保存非対応の環境や、別タブで同じディスクが更新された場合は、作業中のディスクを .img で退避してください。サイトデータの消去やプライベートブラウズの終了で消える場合があります。重要なディスクは必ずダウンロードして保管してください。</p>
+<p>「データディスクを作成」は空の V8FS ディスクを追加します。起動には「新しいシステムディスク」を使います。既存のディスクは残ります。実行中に電源を切ると、完了済みの書き込みだけが残り、複数セクタのファイルは不完全になることがあります。</p>
+<div class="tw"><table>
+<thead><tr><th>コマンド</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td>HELP / VER / CLS</td><td>一覧表示、バージョン表示、画面消去</td></tr>
+<tr><td>DIR / TYPE README.TXT</td><td>ファイル一覧、テキストを表示</td></tr>
+<tr><td>BASIC / DOS</td><td>BASIC または DOS のプロンプトに変更。どちらからでも同じコマンドを使用可能</td></tr>
+<tr><td>LOAD 名前 / RUN 名前</td><td>BASIC のソースを読み込む / 読み込んで実行。現在のプログラムは置き換わる</td></tr>
+<tr><td>SAVE 名前 / SAVE! 名前</td><td>BASIC のソースを保存。既存ファイルの上書きは SAVE! のみ。名前は空白なしの半角英数等 1〜12 文字</td></tr>
+<tr><td>EXEC BARS.BIN</td><td>機械語を $5000 に読み込み CALL で実行。RET で戻る。BASIC の作業領域を使用するので先に保存</td></tr>
+<tr><td>DEL 名前</td><td>確認に YES と入力した場合だけディレクトリから削除。データ領域は再利用されるまで残る</td></tr>
+<tr><td>REBOOT</td><td>ROM の起動ルーチンにジャンプ。機器のリセットには画面上部のリセットを使用</td></tr>
+</tbody>
+</table></div>
+<h3>V8FS 1.0 ディスク構造</h3>
+<p>80 トラック × 2 面 × 9 セクタ × 512 バイト。独自形式で、FAT との互換性はありません。LBA 0 のオフセット 506〜509 に ASCII の V8FS、起動可能な場合は 510〜511 に $55 $AA を置きます。LBA 1〜29 を OS 用に予約し、30〜31 に 16 バイトずつ 64 件のディレクトリを置きます。</p>
+<p>エントリのバイト 0〜11 は名前（残りは 0、先頭 0 は空き）、12〜13 はバイト長、14 は種類（0 テキスト、1 機械語）、15 は予約です。番号 i のデータは LBA <code>32 + 22 × i</code> から最大 22 セクタ（11,264 バイト）です。実行中の検索・読み書きは DOS が担当します。</p>
+<p>DOS では $0300〜$07FF を変数、行入力、戻り先に、$0800〜$0BFF をディレクトリに、$0C00〜$0DFF を転送に、$0E00〜$0E9F を FOR ループに使用します。$1000 から OS を置き、$5000〜$7BFF がプログラム、$7C00 が最大長の終端です。機械語の起動ディスクを「…」から作るときは、セクタ境界まで切り上げた転送範囲を $0000〜$7FFF 内に収めます。このディスクに DOS と V8FS は含まれません。</p>
+<h2 id="basic">16. VM-8 BASIC</h2>
+<p>次の例を画面に入力します。複数行を貼り付けることもできます。Enter で1行ずつ確定します。</p>
+<pre><code>BASIC
+NEW
+10 LET A=1
+20 PRINT "ROW ";A
+30 A=A+1
+40 IF A&lt;=5 THEN 20
+50 END
+LIST
+SAVE ROWS.BAS
+RUN</code></pre>
+<p>行番号は 1〜65535 です。行は番号順に挿入され、同じ番号で置き換えられます。番号だけを入力するとその行を消します。各入力は半角 72 文字までです。1行1文で、保存時は ASCII と CR 改行を使います。番号なしの式文や PRINT はその場で実行します。</p>
+<div class="tw"><table>
+<thead><tr><th>書式</th><th>動作</th></tr></thead>
+<tbody>
+<tr><td>LIST / NEW / RUN</td><td>一覧表示、本文の消去、先頭から実行。RUN は変数をクリア。実行中は Esc で中断</td></tr>
+<tr><td>LET A=2+3*4 / A=14</td><td>変数 A〜Z は符号なし8bit。加減乗除と括弧に対応。結果は 256 で折り返し、割り算は切り捨て</td></tr>
+<tr><td>PRINT "X=";A / PRINT A,B</td><td>セミコロンは連結、カンマは空白区切り。末尾のセミコロンで改行を抑止</td></tr>
+<tr><td>INPUT N</td><td>0〜255 の十進数を入力</td></tr>
+<tr><td>IF A&lt;&gt;B THEN 60</td><td>=、&lt;&gt;、&lt;、&gt;、&lt;=、&gt;= で比較。成立時に指定行へ。THEN の後には文も指定可能</td></tr>
+<tr><td>GOTO 10 / GOSUB 100 / RETURN</td><td>指定行へ分岐、サブルーチン呼び出し、復帰。GOSUB はプログラム内で最大 64 段</td></tr>
+<tr><td>FOR I=0 TO 8 STEP 2 / NEXT I</td><td>指定した値を含む昇順ループ。STEP は 1〜255、既定は 1。プログラム内で最大 32 段</td></tr>
+<tr><td>POKE 32768+I,65 / PRINT PEEK(32768)</td><td>十進数の基点に任意で 8bit の式を足したアドレスに 1 バイト書く / 読む。MMIO の副作用も発生。RUN RAINBOW.BAS で試せる</td></tr>
+<tr><td>REM / CLS / END / STOP</td><td>コメント、画面消去、実行終了</td></tr>
+</tbody>
+</table></div>
+<p>付属 BASIC は小さな独自方言です。浮動小数点、配列、文字列変数や他機種の BASIC との互換性はありません。</p>
+<p><a href="#_1">目次に戻る</a>　<a href="index.html">VM を開く</a></p>
 </main>
 </body>
 </html>
